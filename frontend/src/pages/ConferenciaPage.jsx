@@ -1,29 +1,48 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { useAuth } from '../contexts/AuthContext'
-import { mensagemDeErro, useConferencia } from '../hooks/useConferencia'
+import { mensagemDeErro, useConferencia, useDurou } from '../hooks/useConferencia'
 import { useQuantosCabem } from '../hooks/useQuantosCabem'
-import { buscarBingo, buscarBingoMaisRecente, marcarSorteado, zerarSorteio } from '../services/cartelas'
+import { useTelaAcesa } from '../hooks/useTelaAcesa'
+import {
+  buscarIdMaisRecente, desmarcarPedra, marcarPedra, ouvirBingo, restaurarSorteio, trocarPedra, zerarSorteio,
+} from '../services/cartelas'
 import { LETRAS, TOTAL_NUMEROS, apurar, formatarCartela, letraDe, numerosDaLetra } from '../utils/conferencia'
+import { listarPedras, proximaPosicao } from '../utils/sorteio'
 import './conferencia.css'
 
 const CHAVE_ULTIMO_BINGO = 'conferencia:bingo'
+const CHAVE_AVULSA = 'conferencia:avulsa'
 
 export default function ConferenciaPage() {
   const { user } = useAuth()
   return user ? <ConferenciaDoBingo /> : <ConferenciaAvulsa />
 }
 
-/** Sem login (ou sem acesso ao banco): só a tabela, guardada nesta aba. */
+function lerAvulsa() {
+  try { return JSON.parse(localStorage.getItem(CHAVE_AVULSA)) || { ordem: {} } } catch { return { ordem: {} } }
+}
+
+/** Sem login (ou sem acesso ao banco): só a tabela, guardada neste aparelho. */
 function ConferenciaAvulsa({ bingo, aviso }) {
-  const [sorteados, setSorteados] = useState([])
+  const [{ ordem, anterior }, setSorteio] = useState(lerAvulsa)
+  const mudar = (f) => setSorteio(atual => {
+    const novo = f(atual)
+    localStorage.setItem(CHAVE_AVULSA, JSON.stringify(novo))
+    return novo
+  })
+  const sem = (o, n) => Object.fromEntries(Object.entries(o).filter(([k]) => Number(k) !== n))
+
   return (
     <Tela
       bingo={bingo}
-      sorteados={sorteados}
-      onMarcar={(n, sorteado) => setSorteados(s => sorteado ? [...s, n] : s.filter(x => x !== n))}
-      onZerar={() => setSorteados([])}
+      sorteados={listarPedras(ordem)}
+      onMarcar={n => mudar(s => ({ ...s, ordem: { ...s.ordem, [n]: proximaPosicao(s.ordem) } }))}
+      onDesmarcar={n => mudar(s => ({ ...s, ordem: sem(s.ordem, n) }))}
+      onTrocar={(de, para) => mudar(s => ({ ...s, ordem: { ...sem(s.ordem, de), [para]: s.ordem[de] } }))}
+      onZerar={() => mudar(s => ({ ordem: {}, anterior: s.ordem }))}
+      onRestaurar={anterior && (() => mudar(s => ({ ordem: s.anterior })))}
       aviso={aviso || <><Link to="/login">Entre na sua conta</Link> para conferir as cartelas vendidas.</>}
     />
   )
@@ -32,31 +51,50 @@ function ConferenciaAvulsa({ bingo, aviso }) {
 function useBingoDaTela() {
   const [params] = useSearchParams()
   const pedido = params.get('bingo')
-  const [estado, setEstado] = useState({ bingo: null, carregando: true, erro: null })
+  const [id, setId] = useState(() => pedido || localStorage.getItem(CHAVE_ULTIMO_BINGO))
+  const [estado, setEstado] = useState({ carregando: true })
+
+  useEffect(() => { if (pedido) setId(pedido) }, [pedido])
 
   useEffect(() => {
     let ativo = true
-    const carregar = async () => {
-      const id = pedido || localStorage.getItem(CHAVE_ULTIMO_BINGO)
-      const bingo = (id && await buscarBingo(id)) || await buscarBingoMaisRecente()
+    const falhar = erro => ativo && setEstado({ erro })
+    const usarMaisRecente = () => buscarIdMaisRecente().then(recente => {
       if (!ativo) return
-      if (bingo) localStorage.setItem(CHAVE_ULTIMO_BINGO, bingo.id)
-      setEstado({ bingo, carregando: false, erro: null })
-    }
-    carregar().catch(erro => ativo && setEstado({ bingo: null, carregando: false, erro }))
-    return () => { ativo = false }
-  }, [pedido])
+      if (recente && recente !== id) setId(recente)
+      else setEstado({ bingo: null })
+    }, falhar)
+
+    setEstado({ carregando: true })
+    if (!id) { usarMaisRecente(); return () => { ativo = false } }
+
+    const encerrar = ouvirBingo(id, (bingo, { doDisco }) => {
+      if (bingo) {
+        localStorage.setItem(CHAVE_ULTIMO_BINGO, id)
+        setEstado({ bingo })
+      } else if (doDisco) falhar({ code: 'unavailable' })
+      else usarMaisRecente()
+    }, falhar)
+    return () => { ativo = false; encerrar() }
+  }, [id])
 
   return estado
 }
 
 function ConferenciaDoBingo() {
   const { bingo, carregando: carregandoBingo, erro: erroBingo } = useBingoDaTela()
-  const { cartelas, vendidas, sorteados, carregando, erro } = useConferencia(bingo?.id)
+  const {
+    cartelas, vendidas, ordem, anterior, sorteados, sorteioSalvo, sorteioDesconhecido, carregando, erro,
+  } = useConferencia(bingo?.id)
   const apuracao = useMemo(
     () => cartelas && vendidas && sorteados ? apurar(cartelas, vendidas, sorteados) : null,
     [cartelas, vendidas, sorteados])
+  const semInternet = useDurou(sorteioSalvo === false, 2500)
+  // Duas marcações rápidas podem chegar antes de a tela atualizar; não repete a posição.
+  const ultimaPosicao = useRef(0)
 
+  if (erroBingo?.code === 'unavailable')
+    return <div className="conf conf-carregando">{mensagemDeErro(erroBingo)}</div>
   if (erro || erroBingo) return <ConferenciaAvulsa bingo={bingo} aviso={mensagemDeErro(erro || erroBingo)} />
   if (!carregandoBingo && !bingo)
     return <ConferenciaAvulsa aviso={<><Link to="/novo">Crie um bingo</Link> para conferir as cartelas.</>} />
@@ -64,33 +102,59 @@ function ConferenciaDoBingo() {
 
   const falhou = err => toast.error(mensagemDeErro(err))
   const linkCartelas = `/cartelas/${bingo.id}`
+  const marcar = (n) => {
+    ultimaPosicao.current = Math.max(ultimaPosicao.current + 1, proximaPosicao(ordem))
+    marcarPedra(bingo.id, n, ultimaPosicao.current).catch(falhou)
+  }
 
   let aviso = null
-  if (vendidas.size === 0)
+  if (sorteioDesconhecido && semInternet)
+    aviso = <strong>Sem internet, e este bingo nunca foi aberto neste aparelho. Pedras marcadas em outro não aparecem aqui.</strong>
+  else if (vendidas.size === 0)
     aviso = <>Nenhuma cartela vendida ainda. <Link to={linkCartelas}>Registre as vendidas</Link> para começar a conferir.</>
   else if (apuracao.semNumeros.length > 0)
     aviso = <><strong>{apuracao.semNumeros.length} vendidas fora da conferência</strong>, sem os números salvos. <Link to={linkCartelas}>Importe o PDF impresso</Link>.</>
 
   return (
     <Tela
+      key={bingo.id}
       bingo={bingo}
       sorteados={sorteados}
-      onMarcar={(n, sorteado) => marcarSorteado(bingo.id, n, sorteado).catch(falhou)}
-      onZerar={() => zerarSorteio(bingo.id).catch(falhou)}
+      onMarcar={marcar}
+      onDesmarcar={n => desmarcarPedra(bingo.id, n).catch(falhou)}
+      onTrocar={(de, para) => trocarPedra(bingo.id, de, para, ordem[de]).catch(falhou)}
+      onZerar={() => zerarSorteio(bingo.id, ordem).catch(falhou)}
+      onRestaurar={anterior && (() => restaurarSorteio(bingo.id, anterior).catch(falhou))}
       apuracao={apuracao}
       aviso={aviso}
+      semInternet={semInternet}
     />
   )
 }
 
-function Tela({ bingo, sorteados, onMarcar, onZerar, apuracao, aviso }) {
-  const alternar = (n) => {
+const nomeDaPedra = (n) => `${letraDe(n)}${n}`
+
+function Tela({ bingo, sorteados, onMarcar, onDesmarcar, onTrocar, onZerar, onRestaurar, apuracao, aviso, semInternet }) {
+  useTelaAcesa()
+  const [escolhida, setEscolhida] = useState(null) // pedra já marcada em que tocaram
+  const [trocando, setTrocando] = useState(null) // pedra errada, à espera da certa
+  // Abriu com sorteio em andamento: voltou de uma queda, ou é uma segunda tela.
+  const [retomadoCom] = useState(sorteados.length)
+  const [retomadaVista, setRetomadaVista] = useState(false)
+
+  const tocar = (n) => {
     const jaSaiu = sorteados.includes(n)
-    if (jaSaiu && !window.confirm(`Desmarcar o número ${n}?`)) return
-    onMarcar(n, !jaSaiu)
+    if (trocando) {
+      if (jaSaiu) { toast.error(`${nomeDaPedra(n)} já saiu. Escolha um número livre.`); return }
+      onTrocar(trocando, n)
+      setTrocando(null)
+    } else if (jaSaiu) setEscolhida(n)
+    else onMarcar(n)
   }
   const zerar = () => {
-    if (window.confirm('Zerar todos os números sorteados?')) onZerar()
+    if (!window.confirm(`Zerar as ${sorteados.length} pedras sorteadas?`)) return
+    setTrocando(null)
+    onZerar()
   }
 
   return (
@@ -105,14 +169,58 @@ function Tela({ bingo, sorteados, onMarcar, onZerar, apuracao, aviso }) {
           <button type="button" onClick={zerar} disabled={sorteados.length === 0}>Zerar</button>
         </nav>
       </header>
-      <Ultimos sorteados={sorteados} />
-      <Tabela sorteados={sorteados} onAlternar={alternar} />
-      <Resultado apuracao={apuracao} aviso={aviso} />
+
+      {trocando
+        ? <section className="conf-ultimos conf-instrucao" role="status">
+            <span className="conf-vazio">Toque na pedra certa, no lugar da {nomeDaPedra(trocando)}</span>
+            <button type="button" onClick={() => setTrocando(null)}>Cancelar troca</button>
+          </section>
+        : <Ultimos sorteados={sorteados} onRestaurar={onRestaurar} />}
+      <Tabela sorteados={sorteados} trocando={trocando} onTocar={tocar} />
+      <Resultado apuracao={apuracao} aviso={aviso} semInternet={semInternet} />
+
+      {escolhida && sorteados.includes(escolhida) && (
+        <Dialogo titulo={`${nomeDaPedra(escolhida)} foi a ${sorteados.indexOf(escolhida) + 1}ª pedra`} onFechar={() => setEscolhida(null)}>
+          <p>Marcou errado?</p>
+          <div className="conf-acoes">
+            <button type="button" onClick={() => { setTrocando(escolhida); setEscolhida(null) }}>Trocar por outra pedra</button>
+            <button type="button" onClick={() => { onDesmarcar(escolhida); setEscolhida(null) }}>Desmarcar</button>
+            <button type="button" className="conf-discreto" onClick={() => setEscolhida(null)}>Está certa</button>
+          </div>
+        </Dialogo>
+      )}
+
+      {/* Some sozinho quando sai a próxima pedra, para não prender um telão sem mouse. */}
+      {retomadoCom > 0 && !retomadaVista && sorteados.length === retomadoCom && !escolhida && (
+        <Dialogo titulo={`Sorteio em andamento: ${retomadoCom} ${retomadoCom === 1 ? 'pedra' : 'pedras'}`} onFechar={() => setRetomadaVista(true)}>
+          <p>Últimas marcadas, da mais recente para trás:</p>
+          <p className="conf-retomada">{sorteados.slice(-5).reverse().map(nomeDaPedra).join('  ')}</p>
+          <p>Conte as pedras que já saíram do globo. Se faltar alguma aqui, marque-a antes de sortear a próxima.</p>
+          <div className="conf-acoes">
+            <button type="button" onClick={() => setRetomadaVista(true)}>Continuar sorteio</button>
+          </div>
+        </Dialogo>
+      )}
     </main>
   )
 }
 
-function Ultimos({ sorteados }) {
+function Dialogo({ titulo, onFechar, children }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const dialogo = ref.current
+    dialogo.showModal()
+    return () => dialogo.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="conf-dialogo" aria-label={titulo} onCancel={e => { e.preventDefault(); onFechar() }}>
+      <h2>{titulo}</h2>
+      {children}
+    </dialog>
+  )
+}
+
+function Ultimos({ sorteados, onRestaurar }) {
   const ultimo = sorteados.at(-1)
   const anteriores = sorteados.slice(0, -1).reverse()
   const [ref, cabem] = useQuantosCabem(anteriores.length)
@@ -124,6 +232,7 @@ function Ultimos({ sorteados }) {
           ? <><span className="conf-rotulo">Último</span><b key={ultimo}><i>{letraDe(ultimo)}</i>{ultimo}</b></>
           : <span className="conf-vazio">Toque no primeiro número sorteado</span>}
       </div>
+      {!ultimo && onRestaurar && <button type="button" className="conf-restaurar" onClick={onRestaurar}>Desfazer o zerar</button>}
       {anteriores.length > 0 && (
         <ol className="conf-anteriores" ref={ref} aria-label="Anteriores, do mais recente ao mais antigo">
           {anteriores.slice(0, cabem).map(n => <li key={n}><i>{letraDe(n)}</i>{n}</li>)}
@@ -133,7 +242,7 @@ function Ultimos({ sorteados }) {
   )
 }
 
-function Tabela({ sorteados, onAlternar }) {
+function Tabela({ sorteados, trocando, onTocar }) {
   const ordem = new Map(sorteados.map((n, i) => [n, i + 1]))
   return (
     <section className="conf-tabela" aria-label="Tabela de conferência">
@@ -141,7 +250,7 @@ function Tabela({ sorteados, onAlternar }) {
         {LETRAS.map((letra, i) => [
           <div key={letra} className="conf-letra">{letra}</div>,
           ...numerosDaLetra(i).map(n => (
-            <button key={n} type="button" className="conf-numero" aria-pressed={ordem.has(n)} onClick={() => onAlternar(n)}>
+            <button key={n} type="button" className={`conf-numero ${trocando === n ? 'trocando' : ''}`} aria-pressed={ordem.has(n)} onClick={() => onTocar(n)}>
               <span>{n}</span>
               {ordem.has(n) && <small>{ordem.get(n)}º</small>}
             </button>
@@ -152,7 +261,7 @@ function Tabela({ sorteados, onAlternar }) {
   )
 }
 
-function Resultado({ apuracao, aviso }) {
+function Resultado({ apuracao, aviso, semInternet }) {
   const { porDuas = [], porUma = [], vencedoras = [], bolaDaVitoria, emJogo } = apuracao || {}
   const venceu = vencedoras.length > 0
   return (
@@ -166,11 +275,16 @@ function Resultado({ apuracao, aviso }) {
             {vencedoras.length === 1
               ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
               : <ListaCartelas cartelas={vencedoras} />}
-            <p>Fechou na {bolaDaVitoria}ª bola</p>
+            <p>Fechou na {bolaDaVitoria}ª pedra</p>
           </>
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
-      <p className="conf-rodape">{aviso || <>{emJogo} cartelas vendidas em jogo</>}</p>
+      <p className="conf-rodape" role="status">
+        {aviso || <>{emJogo} cartelas vendidas em jogo</>}
+        {apuracao && (semInternet
+          ? <strong className="conf-offline">Sem internet. O sorteio está salvo neste aparelho.</strong>
+          : <span className="conf-salvo"> · sorteio salvo</span>)}
+      </p>
     </aside>
   )
 }

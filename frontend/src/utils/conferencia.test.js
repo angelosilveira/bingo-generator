@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apurar, cartelaValida, lerFaixas, letraDe } from './conferencia.js'
+import { apurar, cartelaValida, faixasDe, formatarFaixas, lerFaixas, letraDe, numerosDoBingo } from './conferencia.js'
 
 // Cartela "deslocada": coluna B usa d+1..d+5, I usa d+16..d+20, etc.
 function cartela(d = 0) {
@@ -60,4 +60,16 @@ test('lê faixas digitadas de vários jeitos', () => {
   assert.throws(() => lerFaixas('1-701', 700), /passa da última/)
   assert.throws(() => lerFaixas('10-5', 700), /invertida/)
   assert.throws(() => lerFaixas('abc', 700), /Não entendi "abc"/)
+})
+
+test('resume números em faixas', () => {
+  assert.equal(formatarFaixas(faixasDe([7, 3, 2, 1, 10, 11])), '1-3, 7, 10-11')
+  assert.equal(formatarFaixas(faixasDe([])), '')
+})
+
+test('bingo antigo conta as cartelas sem números; o novo só tem as salvas', () => {
+  const salvas = new Map([[4, []], [5, []]])
+  assert.deepEqual(numerosDoBingo({ totalCartelas: 5 }, salvas), [1, 2, 3, 4, 5])
+  assert.deepEqual(numerosDoBingo({ totalCartelas: 5, numerosSalvos: true }, salvas), [4, 5])
+  assert.deepEqual(numerosDoBingo({ status: 'draft', quantidadeCartelas: 100 }, new Map()), [])
 })

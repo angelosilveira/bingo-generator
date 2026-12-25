@@ -39,8 +39,13 @@ router.post('/gerar', async (req, res) => {
 
     // Reimprimir uma faixa antiga não pode diminuir o total já gerado.
     const bingoRef = db.collection('bingos').doc(bingoId)
-    const totalAnterior = (await bingoRef.get()).data()?.totalCartelas || 0
-    await bingoRef.update({ status: 'done', totalCartelas: Math.max(totalAnterior, fim), pdfGeneratedAt: new Date() })
+    const bingo = (await bingoRef.get()).data() || {}
+    const totalAnterior = bingo.totalCartelas || (bingo.status === 'done' ? Number(bingo.quantidadeCartelas) : 0) || 0
+    await bingoRef.update({
+      status: 'done', totalCartelas: Math.max(totalAnterior, fim), pdfGeneratedAt: new Date(),
+      // Nada foi gerado antes de os números serem salvos: a lista de cartelas é completa.
+      ...(totalAnterior === 0 && { numerosSalvos: true }),
+    })
 
     res.set({
       'Content-Type': 'application/pdf',

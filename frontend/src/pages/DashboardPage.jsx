@@ -1,26 +1,31 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { collection, getDocs, orderBy, query } from 'firebase/firestore'
-import { db } from '../services/firebase'
-import { confirmarReimpressao, excluirBingo } from '../services/cartelas'
+import { confirmarReimpressao, excluirBingo, listarBingos, resumirBingo } from '../services/cartelas'
+import { baixarPdf } from '../services/pdf'
+import { faixasDe, formatarFaixas, numerosDoBingo } from '../utils/conferencia'
 import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil, MonitorPlay } from 'lucide-react'
 import { displayCurrency } from '../utils/currency'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '')
-
 export default function DashboardPage() {
   const [bingos, setBingos] = useState([])
+  const [resumos, setResumos] = useState({}) // id → { numeros, vendidas }
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState(null)
   const navigate = useNavigate()
 
   const fetchBingos = async () => {
     try {
-      const q = query(collection(db, 'bingos'), orderBy('createdAt', 'desc'))
-      const snap = await getDocs(q)
-      setBingos(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      const lista = await listarBingos()
+      setBingos(lista)
+      lista.forEach(b => resumirBingo(b.id).then(
+        ({ cartelas, vendidas }) => setResumos(r => ({ ...r, [b.id]: { numeros: numerosDoBingo(b, cartelas), vendidas } })),
+        err => {
+          console.warn('Resumo indisponível:', err)
+          // Sem os detalhes, vale a contagem do próprio bingo.
+          setResumos(r => ({ ...r, [b.id]: { numeros: numerosDoBingo({ ...b, numerosSalvos: false }, new Map()), vendidas: null } }))
+        }))
     } catch {
       toast.error('Erro ao carregar bingos.')
     } finally {
@@ -30,25 +35,13 @@ export default function DashboardPage() {
 
   useEffect(() => { fetchBingos() }, [])
 
-  const handleDownload = async (id) => {
-    const bingo = bingos.find(b => b.id === id)
-    const inicio = Number(bingo.cartelajInicio) || 1
-    if (!await confirmarReimpressao(id, inicio, inicio + Number(bingo.quantidadeCartelas) - 1)) return
+  const handleDownload = async (bingo) => {
+    const faixas = faixasDe(resumos[bingo.id].numeros)
+    if (!await confirmarReimpressao(bingo, faixas[0].inicio, faixas.at(-1).fim)) return
     toast.loading('Gerando PDF…', { id: 'pdf' })
     try {
-      const res = await fetch(`${API_URL}/api/bingo/gerar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bingoId: id, ...bingo }),
-      })
-      if (!res.ok) throw new Error()
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `bingo-${id}.pdf`
-      a.click()
-      URL.revokeObjectURL(url)
+      await baixarPdf(bingo.id, bingo, faixas, ({ done, total, current }) =>
+        toast.loading(current ? `Gerando cartelas ${current} (lote ${done + 1} de ${total})…` : 'Montando o PDF…', { id: 'pdf' }))
       toast.success('Download concluído!', { id: 'pdf' })
     } catch {
       toast.error('Erro ao baixar PDF.', { id: 'pdf' })
@@ -70,16 +63,27 @@ export default function DashboardPage() {
   }
 
   const statusBadge = (b) => {
-    if (b.status === 'processing') return (
-      <span className="text-xs bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full font-medium whitespace-nowrap">Gerando…</span>
-    )
-    if (b.status === 'done') return (
-      <button onClick={() => handleDownload(b.id)}
+    // As cartelas já salvas podem ser baixadas mesmo que a última geração tenha parado no meio.
+    if (!resumos[b.id]) return null
+    if (resumos[b.id].numeros.length > 0) return (
+      <button onClick={() => handleDownload(b)}
         className="flex items-center gap-2 bg-[#0D1F3C] hover:bg-[#162E58] text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors whitespace-nowrap">
         <Download size={15} /> PDF
       </button>
     )
-    return <span className="text-xs bg-red-100 text-red-600 px-3 py-1 rounded-full font-medium">Erro</span>
+    if (b.status === 'processing') return (
+      <span className="text-xs bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full font-medium whitespace-nowrap">Gerando…</span>
+    )
+    if (b.status === 'error') return <span className="text-xs bg-red-100 text-red-600 px-3 py-1 rounded-full font-medium">Erro</span>
+    return <span className="text-xs bg-gray-100 text-gray-600 px-3 py-1 rounded-full font-medium whitespace-nowrap">Sem cartelas</span>
+  }
+
+  const textoCartelas = ({ id }) => {
+    const resumo = resumos[id]
+    if (!resumo) return '…'
+    if (resumo.numeros.length === 0) return 'nenhuma cartela'
+    const vendidas = resumo.vendidas === null ? '' : `, ${resumo.vendidas} vendidas`
+    return `${resumo.numeros.length} cartelas (${formatarFaixas(faixasDe(resumo.numeros))})${vendidas}`
   }
 
   return (
@@ -87,7 +91,7 @@ export default function DashboardPage() {
       <main className="flex-1 px-6 py-8 max-w-5xl w-full mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-black text-gray-800">Bingos Gerados</h1>
+            <h1 className="text-2xl font-black text-gray-800">Bingos</h1>
             <p className="text-sm text-gray-500 mt-0.5">{bingos.length} registros</p>
           </div>
           <button onClick={() => navigate('/novo')}
@@ -122,7 +126,7 @@ export default function DashboardPage() {
                     <span className="flex items-center gap-1 text-xs text-gray-500"><Calendar size={12} />{b.data} {b.horario && `às ${b.horario}`}</span>
                     <span className="flex items-center gap-1 text-xs text-gray-500"><MapPin size={12} />{b.local}</span>
                     <span className="flex items-center gap-1 text-xs text-gray-500"><DollarSign size={12} />{displayCurrency(b.valorCartela)}</span>
-                    <span className="flex items-center gap-1 text-xs text-gray-500"><Ticket size={12} />{b.quantidadeCartelas} cartelas</span>
+                    <span className="flex items-center gap-1 text-xs text-gray-500"><Ticket size={12} />{textoCartelas(b)}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
@@ -137,7 +141,7 @@ export default function DashboardPage() {
                   {statusBadge(b)}
                   <button onClick={() => navigate(`/editar/${b.id}`)}
                     className="p-2 text-gray-400 hover:text-[#0D1F3C] hover:bg-blue-50 rounded-lg transition-colors"
-                    title="Editar / Gerar mais cartelas">
+                    title="Editar ou gerar mais cartelas">
                     <Pencil size={16} />
                   </button>
                   <button onClick={() => handleDelete(b.id)} disabled={deletingId === b.id}

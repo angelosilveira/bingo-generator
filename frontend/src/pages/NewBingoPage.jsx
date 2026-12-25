@@ -1,14 +1,13 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, addDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import { Loader2, ImagePlus, X, Save, CheckCircle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 import BingoCardPreview from '../components/BingoCardPreview'
+import { baixarPdf } from '../services/pdf'
 import { formatCurrency } from '../utils/currency'
-
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '')
 
 function resizeImage(file, maxSize = 800) {
   return new Promise((resolve, reject) => {
@@ -58,6 +57,7 @@ export default function NewBingoPage() {
   const [saving, setSaving] = useState(false)
   const [savedId, setSavedId] = useState(null)
   const [progress, setProgress] = useState(null)
+  const [origem, setOrigem] = useState('novas') // novas | existentes
   const [imagePreviews, setImagePreviews] = useState([null,null,null])
   const [form, setForm] = useState({ premio:'', contato:'', data:'', horario:'', local:'', valorCartela:'', quantidadeCartelas:100 })
 
@@ -69,6 +69,22 @@ export default function NewBingoPage() {
   }
   const removeImage = i => setImagePreviews(p => { const n=[...p]; n[i]=null; return n })
 
+  /** Cria o bingo, ou atualiza o que já foi salvo nesta tela. Devolve o id. */
+  const salvarBingo = async (status) => {
+    const premioImagens = imagePreviews.filter(Boolean)
+    const dados = {
+      ...form, premioImagens, premioImageBase64: premioImagens[0] || null,
+      quantidadeCartelas: Number(form.quantidadeCartelas), status,
+    }
+    if (savedId) {
+      await updateDoc(doc(db, 'bingos', savedId), { ...dados, updatedAt: new Date() })
+      return savedId
+    }
+    const { id } = await addDoc(collection(db, 'bingos'), { ...dados, createdAt: serverTimestamp() })
+    setSavedId(id)
+    return id
+  }
+
   const handleSave = async () => {
     if (!form.premio || !form.data || !form.local || !form.valorCartela) {
       toast.error('Preencha os campos obrigatórios antes de salvar.')
@@ -76,24 +92,9 @@ export default function NewBingoPage() {
     }
     setSaving(true)
     try {
-      const premioImagens = imagePreviews.filter(Boolean)
-      if (savedId) {
-        // Atualiza o bingo já salvo
-        const { updateDoc, doc } = await import('firebase/firestore')
-        await updateDoc(doc(db, 'bingos', savedId), {
-          ...form, premioImagens, premioImageBase64: premioImagens[0] || null,
-          quantidadeCartelas: Number(form.quantidadeCartelas), updatedAt: new Date(),
-        })
-      } else {
-        // Cria novo bingo
-        const docRef = await addDoc(collection(db, 'bingos'), {
-          ...form, premioImagens, premioImageBase64: premioImagens[0] || null,
-          quantidadeCartelas: Number(form.quantidadeCartelas), status: 'draft', createdAt: serverTimestamp(),
-        })
-        setSavedId(docRef.id)
-      }
+      await salvarBingo('draft')
       toast.success('Bingo salvo com sucesso!')
-    } catch (err) {
+    } catch {
       toast.error('Erro ao salvar.')
     } finally {
       setSaving(false)
@@ -105,59 +106,15 @@ export default function NewBingoPage() {
     if (!form.premio||!form.data||!form.local||!form.valorCartela) { toast.error('Preencha todos os campos.'); return }
     setSubmitting(true)
     try {
-      const premioImagens = imagePreviews.filter(Boolean)
-      let bingoId = savedId
-      if (!bingoId) {
-        const docRef = await addDoc(collection(db,'bingos'), {
-          ...form, premioImagens, premioImageBase64: premioImagens[0]||null,
-          quantidadeCartelas: Number(form.quantidadeCartelas), status:'processing', createdAt: serverTimestamp(),
-        })
-        bingoId = docRef.id
-        setSavedId(bingoId)
-      } else {
-        const { updateDoc, doc } = await import('firebase/firestore')
-        await updateDoc(doc(db, 'bingos', bingoId), {
-          ...form, premioImagens, premioImageBase64: premioImagens[0]||null,
-          quantidadeCartelas: Number(form.quantidadeCartelas), status:'processing', updatedAt: new Date(),
-        })
+      if (origem === 'existentes') {
+        navigate(`/cartelas/${await salvarBingo('draft')}?vincular=1`)
+        return
       }
-      const CHUNK = 100
+      const bingoId = await salvarBingo('processing')
       const total = Number(form.quantidadeCartelas)
-      const chunks = []
-      for (let i = 0; i < total; i += CHUNK)
-        chunks.push({ inicio: 1 + i, quantidade: Math.min(CHUNK, total - i) })
-
-      setProgress({ done: 0, total: chunks.length, current: null })
-
-      const { PDFDocument } = await import('https://cdn.skypack.dev/pdf-lib')
-      const mergedDoc = await PDFDocument.create()
-
-      for (let ci = 0; ci < chunks.length; ci++) {
-        const { inicio: chunkInicio, quantidade: chunkQtd } = chunks[ci]
-        const chunkFim = chunkInicio + chunkQtd - 1
-        setProgress({ done: ci, total: chunks.length, current: `${chunkInicio}–${chunkFim}` })
-
-        const res = await fetch(`${API_URL}/api/bingo/gerar`, {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({ bingoId, ...form, premioImagens,
-            premioImageBase64: premioImagens[0]||null,
-            quantidadeCartelas: chunkQtd,
-            cartelajInicio: chunkInicio }),
-        })
-        if (!res.ok) throw new Error((await res.json().catch(()=>({}))).detail || `Falha no lote ${ci+1}`)
-
-        const arrayBuf = await res.arrayBuffer()
-        const chunkDoc = await PDFDocument.load(arrayBuf)
-        const pages = await mergedDoc.copyPages(chunkDoc, chunkDoc.getPageIndices())
-        pages.forEach(p => mergedDoc.addPage(p))
-        setProgress({ done: ci + 1, total: chunks.length, current: null })
-      }
-
-      const finalBytes = await mergedDoc.save()
-      const blob = new Blob([finalBytes], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      Object.assign(document.createElement('a'),{href:url,download:`bingo-${bingoId}.pdf`}).click()
-      URL.revokeObjectURL(url)
+      const premioImagens = imagePreviews.filter(Boolean)
+      await baixarPdf(bingoId, { ...form, premioImagens, premioImageBase64: premioImagens[0] || null },
+        [{ inicio: 1, fim: total }], setProgress)
       toast.success(`${total} cartelas geradas!`)
       navigate('/admin')
     } catch(err) { toast.error(err.message||'Erro.') }
@@ -220,6 +177,21 @@ export default function NewBingoPage() {
 
               <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
                 <h2 className="font-bold text-gray-800 mb-4 flex items-center gap-2"><span>🎟️</span> Cartelas</h2>
+                <fieldset className="grid sm:grid-cols-2 gap-3 mb-4">
+                  <legend className="sr-only">De onde vêm as cartelas</legend>
+                  {[
+                    ['novas', 'Gerar cartelas novas', 'Sorteia os números e baixa o PDF.'],
+                    ['existentes', 'Usar cartelas que já criei', 'De outro bingo ou de um PDF impresso.'],
+                  ].map(([valor, titulo, texto]) => (
+                    <label key={valor} className={`flex gap-3 p-3 rounded-lg border-2 cursor-pointer transition-colors ${origem === valor ? 'border-[#0D47C8] bg-blue-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                      <input type="radio" name="origem" value={valor} checked={origem === valor} onChange={() => setOrigem(valor)} className="mt-1 accent-[#0D47C8]"/>
+                      <span>
+                        <span className="block text-sm font-semibold text-gray-800">{titulo}</span>
+                        <span className="block text-xs text-gray-500 mt-0.5">{texto}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-600 mb-1">Valor <span className="text-red-500">*</span></label>
@@ -227,12 +199,12 @@ export default function NewBingoPage() {
                       onChange={e=>setForm(f=>({...f,valorCartela:formatCurrency(e.target.value)}))}
                       className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D1F3C]"/>
                   </div>
-                  <div>
+                  {origem === 'novas' && <div>
                     <label className="block text-sm font-medium text-gray-600 mb-1">Quantidade <span className="text-red-500">*</span></label>
                     <input type="number" value={form.quantidadeCartelas} onChange={set('quantidadeCartelas')} min={1} max={1000} required
                       className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D1F3C]"/>
                     <p className="text-xs text-gray-400 mt-1">Máximo: 1.000</p>
-                  </div>
+                  </div>}
                 </div>
               </section>
 
@@ -247,7 +219,7 @@ export default function NewBingoPage() {
                     ? progress
                       ? <><Loader2 size={18} className="animate-spin"/> Lote {progress.done + (progress.current ? 1 : 0)}/{progress.total}{progress.current ? ` · ${progress.current}` : ''}</>
                       : <><Loader2 size={18} className="animate-spin"/> Preparando…</>
-                    : <>Gerar PDF</>}
+                    : origem === 'novas' ? <>Gerar PDF</> : <>Criar e escolher cartelas</>}
                 </button>
               </div>
 

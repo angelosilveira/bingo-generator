@@ -3,13 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { doc, getDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import { confirmarReimpressao } from '../services/cartelas'
+import { baixarPdf } from '../services/pdf'
+import { ultimaCartela } from '../utils/conferencia'
 import { Loader2, Plus, ImagePlus, X, Save, CheckCircle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 import BingoCardPreview from '../components/BingoCardPreview'
 import { formatCurrency } from '../utils/currency'
-
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '')
 
 function resizeImage(file, maxSize = 800) {
   return new Promise((resolve, reject) => {
@@ -71,7 +71,8 @@ export default function EditBingoPage() {
   const [saving, setSaving] = useState(false)
   const [isSaved, setIsSaved] = useState(false)
   const [progress, setProgress] = useState(null) // { done, total, current }
-  const [totalGeradas, setTotalGeradas] = useState(0)
+  const [bingo, setBingo] = useState(null)
+  const totalGeradas = bingo ? ultimaCartela(bingo) : 0
   const [imagePreviews, setImagePreviews] = useState([null, null, null])
   const [form, setForm] = useState({
     premio: '', contato: '', data: '', horario: '', local: '',
@@ -84,11 +85,11 @@ export default function EditBingoPage() {
         const snap = await getDoc(doc(db, 'bingos', id))
         if (!snap.exists()) { toast.error('Bingo não encontrado.'); navigate('/admin'); return }
         const d = snap.data()
-        const total = d.totalCartelas || d.quantidadeCartelas || 0
-        setTotalGeradas(total)
+        const salvo = { id, ...d }
+        setBingo(salvo)
         setForm({ premio: d.premio || '', contato: d.contato || '', data: d.data || '', horario: d.horario || '',
           local: d.local || '', valorCartela: d.valorCartela || '',
-          quantidadeCartelas: 100, cartelajInicio: total + 1 })
+          quantidadeCartelas: 100, cartelajInicio: ultimaCartela(salvo) + 1 })
         if (d.premioImagens) setImagePreviews([d.premioImagens[0]||null, d.premioImagens[1]||null, d.premioImagens[2]||null])
         else if (d.premioImageBase64) setImagePreviews([d.premioImageBase64, null, null])
       } catch { toast.error('Erro ao carregar.'); navigate('/admin') }
@@ -120,6 +121,7 @@ export default function EditBingoPage() {
         premioImagens,
         premioImageBase64: premioImagens[0] || null,
         quantidadeCartelas: Number(form.quantidadeCartelas),
+        totalCartelas: totalGeradas,
         updatedAt: new Date(),
       })
       setIsSaved(true)
@@ -135,66 +137,21 @@ export default function EditBingoPage() {
     const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.premio || !form.data || !form.local || !form.valorCartela) { toast.error('Preencha todos os campos.'); return }
-    if (!await confirmarReimpressao(id, Number(form.cartelajInicio), Math.min(cartelaFim, totalGeradas))) return
+    if (!await confirmarReimpressao(bingo, Number(form.cartelajInicio), cartelaFim)) return
     setSubmitting(true)
 
-    const CHUNK = 100
     const total = Number(form.quantidadeCartelas)
     const inicio = Number(form.cartelajInicio)
     const premioImagens = imagePreviews.filter(Boolean)
 
-    // Monta os chunks: ex: 800 cartelas → 8 chunks de 100
-    const chunks = []
-    for (let i = 0; i < total; i += CHUNK) {
-      chunks.push({
-        inicio: inicio + i,
-        quantidade: Math.min(CHUNK, total - i),
-      })
-    }
-
-    setProgress({ done: 0, total: chunks.length, current: null })
-
     try {
       await updateDoc(doc(db, 'bingos', id), {
         ...form, premioImagens, premioImageBase64: premioImagens[0] || null,
-        status: 'processing', totalCartelas: Math.max(totalGeradas, cartelaFim), updatedAt: new Date(),
+        status: 'processing', totalCartelas: totalGeradas, updatedAt: new Date(),
       })
 
-      const { PDFDocument } = await import('https://cdn.skypack.dev/pdf-lib')
-      const mergedDoc = await PDFDocument.create()
-
-      for (let ci = 0; ci < chunks.length; ci++) {
-        const { inicio: chunkInicio, quantidade: chunkQtd } = chunks[ci]
-        const chunkFim = chunkInicio + chunkQtd - 1
-        setProgress({ done: ci, total: chunks.length, current: `${chunkInicio}–${chunkFim}` })
-
-        const res = await fetch(`${API_URL}/api/bingo/gerar`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            bingoId: id, ...form, premioImagens,
-            premioImageBase64: premioImagens[0] || null,
-            quantidadeCartelas: chunkQtd,
-            cartelajInicio: chunkInicio,
-          }),
-        })
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Falha no chunk ${ci + 1}`)
-
-        const arrayBuf = await res.arrayBuffer()
-        const chunkDoc = await PDFDocument.load(arrayBuf)
-        const pages = await mergedDoc.copyPages(chunkDoc, chunkDoc.getPageIndices())
-        pages.forEach(p => mergedDoc.addPage(p))
-
-        setProgress({ done: ci + 1, total: chunks.length, current: null })
-      }
-
-      const finalBytes = await mergedDoc.save()
-      const blob = new Blob([finalBytes], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      Object.assign(document.createElement('a'), {
-        href: url,
-        download: `bingo-${id}-${inicio}-${cartelaFim}.pdf`,
-      }).click()
-      URL.revokeObjectURL(url)
+      await baixarPdf(id, { ...form, premioImagens, premioImageBase64: premioImagens[0] || null },
+        [{ inicio, fim: cartelaFim }], setProgress)
 
       toast.success(`${total} cartelas geradas com sucesso!`)
       navigate('/admin')
@@ -220,7 +177,7 @@ export default function EditBingoPage() {
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 flex items-center gap-3">
               <span className="text-2xl">📋</span>
               <div>
-                <p className="text-sm font-bold text-blue-800">{totalGeradas} cartela{totalGeradas!==1?'s':''} já gerada{totalGeradas!==1?'s':''} (1–{totalGeradas})</p>
+                <p className="text-sm font-bold text-blue-800">Este bingo já tem cartelas até a nº {totalGeradas}</p>
                 <p className="text-xs text-blue-600 mt-0.5">Novas cartelas a partir do <strong>{totalGeradas + 1}</strong>.</p>
               </div>
             </div>

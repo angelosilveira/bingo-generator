@@ -113,11 +113,27 @@ cd frontend && npm run dev
 3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
 4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
 
+### Se algo der errado no meio do sorteio
+
+| Situação | O que acontece |
+|----------|----------------|
+| Internet caiu | Continue marcando. Fica salvo no aparelho e sobe sozinho quando a conexão volta. |
+| Faltou luz ou o computador reiniciou | Abra a página de novo, mesmo sem internet. Ela volta no mesmo bingo e mostra as últimas pedras para conferir com o globo. |
+| O computador quebrou | Entre com a mesma conta em outro aparelho com internet e continue. |
+| Marcou a pedra errada | Toque nela e escolha **Trocar por outra pedra**: a certa entra na mesma posição do sorteio. |
+| Zerou sem querer | **Desfazer o zerar** devolve todas as pedras. |
+
+Para funcionar sem internet, o aparelho precisa ter aberto a conferência daquele bingo uma vez com internet.
+
+### Cartelas de um bingo
+
+Um bingo pode juntar cartelas de várias origens: geradas em levas (1–500, depois 501–1000), importadas de um PDF impresso ou vinculadas de outro bingo. O número da cartela não pode se repetir com números diferentes. As vendas são separadas por bingo.
+
 | Documento | Conteúdo |
 |-----------|----------|
 | `bingos/{id}/cartelas/{bloco}` | números das cartelas, 100 por documento |
 | `bingos/{id}/conferencia/vendas` | cartelas vendidas |
-| `bingos/{id}/conferencia/sorteio` | números sorteados, na ordem |
+| `bingos/{id}/conferencia/sorteio` | `ordem`: posição de cada pedra; `anterior`: sorteio antes do último Zerar |
 
 Testes: `npm test` em `frontend/` e em `backend/`.
 

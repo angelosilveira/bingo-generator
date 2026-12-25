@@ -74,6 +74,34 @@ export function apurar(cartelas, vendidas, sorteados) {
   }
 }
 
+/** [1,2,3,7] → [{ inicio: 1, fim: 3 }, { inicio: 7, fim: 7 }] */
+export function faixasDe(numeros) {
+  const faixas = []
+  for (const n of [...numeros].sort((a, b) => a - b)) {
+    const ultima = faixas.at(-1)
+    if (ultima && n === ultima.fim + 1) ultima.fim = n
+    else faixas.push({ inicio: n, fim: n })
+  }
+  return faixas
+}
+
+export const formatarFaixas = (faixas) =>
+  faixas.map(({ inicio, fim }) => inicio === fim ? `${inicio}` : `${inicio}-${fim}`).join(', ')
+
+/** Maior número de cartela do bingo; a próxima geração continua daí. */
+export const ultimaCartela = (bingo) =>
+  bingo.totalCartelas || (bingo.status === 'done' ? Number(bingo.quantidadeCartelas) : 0) || 0
+
+/**
+ * Números das cartelas do bingo. Os criados antes de o sistema salvar os números
+ * (sem `numerosSalvos`) têm cartelas impressas que só conhecemos pela contagem.
+ */
+export function numerosDoBingo(bingo, cartelas) {
+  const numeros = new Set(cartelas.keys())
+  if (!bingo.numerosSalvos) for (let n = 1; n <= ultimaCartela(bingo); n++) numeros.add(n)
+  return [...numeros].sort((a, b) => a - b)
+}
+
 /**
  * Lê "1-350, 402, 410 a 420" e devolve os números, sem repetição e em ordem.
  * Lança um erro com a parte que não deu para entender, ou que passa de `maximo`.

@@ -1,13 +1,16 @@
 import {
-  arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, limit, onSnapshot,
+  arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, limit, onSnapshot,
   orderBy, query, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { TAMANHO_BLOCO, blocoDe } from '../utils/conferencia'
+import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, ultimaCartela } from '../utils/conferencia'
 
 // bingos/{id}/cartelas/{bloco}      { inicio, cartelas: { [numero]: number[24] } }
 // bingos/{id}/conferencia/vendas    { vendidas: number[] }
-// bingos/{id}/conferencia/sorteio   { sorteados: number[] }  na ordem do sorteio
+// bingos/{id}/conferencia/sorteio   { ordem: { [pedra]: posição }, anterior? }
+//
+// Sem internet, o Firestore aplica a escrita aqui na hora e envia quando a conexão
+// volta, mas a promessa só termina no envio. Por isso marcações não são aguardadas.
 const refBingo = (id) => doc(db, 'bingos', id)
 const refBlocos = (id) => collection(db, 'bingos', id, 'cartelas')
 const refVendas = (id) => doc(db, 'bingos', id, 'conferencia', 'vendas')
@@ -29,17 +32,37 @@ export async function buscarBingo(id) {
   return snap.exists() ? comId(snap) : null
 }
 
-export async function buscarBingoMaisRecente() {
-  const snap = await getDocs(query(collection(db, 'bingos'), orderBy('createdAt', 'desc'), limit(1)))
-  return snap.empty ? null : comId(snap.docs[0])
+export async function listarBingos() {
+  const snap = await getDocs(query(collection(db, 'bingos'), orderBy('createdAt', 'desc')))
+  return snap.docs.map(comId)
 }
+
+export async function buscarIdMaisRecente() {
+  const snap = await getDocs(query(collection(db, 'bingos'), orderBy('createdAt', 'desc'), limit(1)))
+  return snap.docs[0]?.id ?? null
+}
+
+/** `aoMudar(bingo | null, { doDisco })`: responde do disco na hora, mesmo sem internet. */
+export const ouvirBingo = (id, aoMudar, aoFalhar) =>
+  onSnapshot(refBingo(id), s => aoMudar(s.exists() ? comId(s) : null, { doDisco: s.metadata.fromCache }), aoFalhar)
+
+export const buscarCartelas = async (id) => juntarBlocos(await getDocs(refBlocos(id)))
 
 /** Acompanha em tempo real tudo o que a conferência usa. Devolve a função que encerra. */
 export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
+  const comEstado = { includeMetadataChanges: true }
+  const salvo = ({ metadata }) => !metadata.fromCache && !metadata.hasPendingWrites
   const encerrar = [
     onSnapshot(refBlocos(id), s => aoMudar({ cartelas: juntarBlocos(s) }), aoFalhar),
-    onSnapshot(refVendas(id), s => aoMudar({ vendidas: new Set(s.data()?.vendidas) }), aoFalhar),
-    onSnapshot(refSorteio(id), s => aoMudar({ sorteados: s.data()?.sorteados || [] }), aoFalhar),
+    onSnapshot(refVendas(id), comEstado,
+      s => aoMudar({ vendidas: new Set(s.data()?.vendidas), vendasSalvas: salvo(s) }), aoFalhar),
+    onSnapshot(refSorteio(id), comEstado, s => aoMudar({
+      ordem: s.data()?.ordem || {},
+      anterior: s.data()?.anterior || null,
+      sorteioSalvo: salvo(s),
+      // Sem internet e sem cópia no disco: pode haver sorteio que este aparelho não conhece.
+      sorteioDesconhecido: s.metadata.fromCache && !s.exists(),
+    }), aoFalhar),
   ]
   return () => encerrar.forEach(f => f())
 }
@@ -47,13 +70,17 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
 export const marcarVendas = (id, numeros, vendida) =>
   setDoc(refVendas(id), { vendidas: vendida ? arrayUnion(...numeros) : arrayRemove(...numeros) }, { merge: true })
 
-export const marcarSorteado = (id, numero, sorteado) =>
-  setDoc(refSorteio(id), { sorteados: sorteado ? arrayUnion(numero) : arrayRemove(numero) }, { merge: true })
+const mudarOrdem = (id, mudancas) => setDoc(refSorteio(id), { ordem: mudancas }, { merge: true })
+export const marcarPedra = (id, pedra, posicao) => mudarOrdem(id, { [pedra]: posicao })
+export const desmarcarPedra = (id, pedra) => mudarOrdem(id, { [pedra]: deleteField() })
+export const trocarPedra = (id, errada, certa, posicao) => mudarOrdem(id, { [errada]: deleteField(), [certa]: posicao })
+/** Zerar guarda o sorteio que havia, para poder desfazer. */
+export const zerarSorteio = (id, ordem) => setDoc(refSorteio(id), { ordem: {}, anterior: ordem })
+export const restaurarSorteio = (id, anterior) => setDoc(refSorteio(id), { ordem: anterior })
 
-export const zerarSorteio = (id) => setDoc(refSorteio(id), { sorteados: [] })
-
-/** Grava os números lidos do PDF impresso por cima dos que houver. */
-export async function salvarCartelasImportadas(bingo, cartelas) {
+/** Grava cartelas em um bingo, por cima das de mesmo número. Devolve o que mudou no bingo. */
+export async function salvarCartelas(bingo, cartelas) {
+  exigirInternet()
   const blocos = new Map()
   for (const [numero, numeros] of cartelas) {
     const b = blocoDe(numero)
@@ -65,26 +92,56 @@ export async function salvarCartelasImportadas(bingo, cartelas) {
     lote.set(doc(refBlocos(bingo.id), String(b)), { inicio: b * TAMANHO_BLOCO + 1, cartelas: doBloco }, { merge: true })
   await lote.commit()
 
-  const ultima = Math.max(...cartelas.keys())
-  if (ultima > (bingo.totalCartelas || 0)) await updateDoc(refBingo(bingo.id), { totalCartelas: ultima })
+  const anterior = ultimaCartela(bingo)
+  const mudancas = { totalCartelas: Math.max(anterior, ...cartelas.keys()), ...(anterior === 0 && { numerosSalvos: true }) }
+  await updateDoc(refBingo(bingo.id), mudancas)
+  return mudancas
 }
 
 /**
- * Cartelas já impressas antes de o sistema salvar os números sairiam com números
+ * Copia cartelas de um bingo para outro, com o mesmo número e os mesmos 24 números
+ * do papel. As vendas não vão junto: cada bingo tem as suas.
+ */
+export function vincularCartelas(destino, cartelasDoDestino, escolhidas) {
+  const conflitos = [...escolhidas.keys()].filter(n => cartelasDoDestino.has(n)
+    ? String(cartelasDoDestino.get(n)) !== String(escolhidas.get(n))
+    : !destino.numerosSalvos && n <= ultimaCartela(destino))
+  if (conflitos.length) {
+    throw new Error(`Este bingo já tem outras cartelas com estes números: ${formatarFaixas(faixasDe(conflitos))}. ` +
+      'Duas cartelas diferentes com o mesmo número não podem jogar juntas.')
+  }
+  return salvarCartelas(destino, escolhidas)
+}
+
+function exigirInternet() {
+  if (!navigator.onLine) throw Object.assign(new Error('Sem internet'), { code: 'unavailable' })
+}
+
+/**
+ * Cartelas impressas antes de o sistema salvar os números sairiam com números
  * novos, diferentes do papel. Pergunta antes de deixar isso acontecer.
  */
-export async function confirmarReimpressao(id, inicio, fim) {
+export async function confirmarReimpressao(bingo, inicio, fim) {
+  if (bingo.numerosSalvos) return true
+  const ultima = Math.min(fim, ultimaCartela(bingo))
+  if (inicio > ultima) return true
   let faltam = true
   try {
-    const cartelas = juntarBlocos(await getDocs(refBlocos(id)))
-    faltam = Array.from({ length: Math.max(0, fim - inicio + 1) }, (_, i) => inicio + i).some(n => !cartelas.has(n))
+    const cartelas = await buscarCartelas(bingo.id)
+    faltam = Array.from({ length: ultima - inicio + 1 }, (_, i) => inicio + i).some(n => !cartelas.has(n))
   } catch (err) {
     console.warn('Não foi possível verificar os números salvos:', err)
   }
   return !faltam || window.confirm(
-    `Não encontrei os números salvos de todas as cartelas de ${inicio} a ${fim}.\n\n` +
+    `Não encontrei os números salvos de todas as cartelas de ${inicio} a ${ultima}.\n\n` +
     'Se elas já foram impressas, este PDF vai sair com números DIFERENTES dos do papel. ' +
     'Para manter os mesmos, cancele e importe o PDF original em Cartelas.\n\nGerar mesmo assim?')
+}
+
+/** O que a lista de bingos mostra de cada um. */
+export async function resumirBingo(id) {
+  const [cartelas, vendas] = await Promise.all([buscarCartelas(id), getDoc(refVendas(id))])
+  return { cartelas, vendidas: vendas.data()?.vendidas?.length || 0 }
 }
 
 /** Apagar o bingo no Firestore não apaga as subcoleções; isto apaga. */

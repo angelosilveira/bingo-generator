@@ -54,7 +54,16 @@ export async function lerCartelasDoPdf(arquivo, aoProgredir) {
   ])
   pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
 
-  const tarefa = pdfjs.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) })
+  // Lê do disco só os pedaços com texto: os PDFs antigos passam de 1 GB em fotos.
+  const pedacos = new pdfjs.PDFDataRangeTransport(arquivo.size, null)
+  let erroDeLeitura = null
+  let tarefa
+  pedacos.requestDataRange = (inicio, fim) => {
+    arquivo.slice(inicio, fim).arrayBuffer().then(
+      dados => pedacos.onDataRange(inicio, new Uint8Array(dados)),
+      erro => { erroDeLeitura = erro; tarefa.destroy() })
+  }
+  tarefa = pdfjs.getDocument({ range: pedacos, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 })
   try {
     const pdf = await tarefa.promise
     const cartelas = new Map()
@@ -70,6 +79,8 @@ export async function lerCartelasDoPdf(arquivo, aoProgredir) {
       aoProgredir?.(p, pdf.numPages)
     }
     return { cartelas, paginasIlegiveis, repetidas }
+  } catch (erro) {
+    throw erroDeLeitura || erro
   } finally {
     await tarefa.destroy()
   }
