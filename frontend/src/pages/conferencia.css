@@ -1,0 +1,192 @@
+@import '@fontsource-variable/archivo/wdth.css';
+
+/* A tela é a própria cartela impressa: azul e papel do PDF, marcada com carimbo. */
+.conf {
+  --azul: #0D47C8;
+  --azul-escuro: #08307F;
+  --papel: #FFFFFF;
+  --linha: #DCE5F5;
+  --tinta: #1A1A2E;
+  --carimbo: #D6186F;
+  --vitoria: #FFD23F;
+  --vao: clamp(6px, 1.2vmin, 16px);
+
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  gap: var(--vao);
+  padding: var(--vao);
+  grid-template:
+    "topo    topo"      auto
+    "ultimos resultado" minmax(0, 1fr)
+    "tabela  resultado" minmax(0, 3.4fr)
+    / minmax(0, 1fr) clamp(190px, 25vw, 520px);
+  background: var(--azul);
+  color: #fff;
+  font-family: 'Archivo Variable', Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.conf-carregando { display: grid; grid-template: none; place-items: center; font-size: 1.25rem; }
+.conf i { font-style: normal; }
+.conf a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.conf :is(a, button):focus-visible { outline: 3px solid var(--vitoria); outline-offset: 2px; }
+.conf :is(h1, .conf-ultimo b, .conf-total, .conf-vencedora, .conf-letra, .conf-numero) {
+  font-weight: 900;
+  font-stretch: 112%;
+  line-height: 1;
+}
+
+/* ── Topo ── */
+.conf-topo {
+  grid-area: topo;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 32px);
+  min-width: 0;
+  font-size: clamp(12px, 2.1vmin, 22px);
+}
+.conf-topo h1 { font-size: 2em; font-stretch: 125%; }
+.conf-premio { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 1.15em; }
+.conf-placar { white-space: nowrap; }
+.conf-placar strong { font-size: 1.5em; font-weight: 800; }
+.conf-topo nav { display: flex; gap: 8px; }
+.conf-topo nav :is(a, button) {
+  padding: .5em .9em;
+  border-radius: 8px;
+  background: var(--azul-escuro);
+  font-weight: 700;
+  text-decoration: none;
+}
+.conf-topo nav button:disabled { opacity: .45; }
+
+/* ── Últimos números ── */
+.conf-ultimos { grid-area: ultimos; container-type: size; display: flex; align-items: center; gap: clamp(10px, 2vw, 32px); min-width: 0; }
+.conf-ultimo { flex-shrink: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.conf-rotulo { font-size: max(11px, 13cqh); font-weight: 600; }
+.conf-ultimo b { display: flex; align-items: baseline; gap: .12em; font-size: min(76cqh, 24cqw); animation: conf-chegada .35s ease-out; }
+.conf-ultimo i { font-size: .5em; color: var(--vitoria); }
+.conf-vazio { font-size: clamp(16px, 26cqh, 40px); font-weight: 600; }
+.conf-anteriores { flex: 1; min-width: 0; height: 100%; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; gap: max(4px, 6cqh); font-size: max(15px, 25cqh); }
+.conf-anteriores li { display: flex; align-items: center; justify-content: center; gap: .15em; width: 2.6em; height: 1.65em; border-radius: .25em; background: var(--azul-escuro); font-weight: 800; }
+.conf-anteriores i { font-size: .6em; color: var(--vitoria); }
+@keyframes conf-chegada { from { transform: scale(1.35); opacity: 0; } }
+
+/* ── Tabela ── */
+.conf-tabela { grid-area: tabela; container-type: size; border-radius: 14px; overflow: hidden; background: var(--azul); }
+.conf-grade {
+  --letra: min(3.1cqw, 10.5cqh);
+  --mancha: min(5.7cqw, 17.5cqh);
+  height: 100%;
+  display: grid;
+  grid-template: repeat(5, minmax(0, 1fr)) / repeat(16, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--linha);
+  font-size: var(--letra);
+}
+.conf-letra { display: grid; place-items: center; background: var(--azul); font-size: 1.45em; }
+.conf-numero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  background: var(--papel);
+  color: var(--tinta);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.conf .conf-numero:focus-visible { outline-offset: -3px; outline-color: var(--azul); }
+.conf-numero small { position: absolute; right: .35em; bottom: .3em; font-size: max(9px, .36em); font-weight: 700; font-stretch: 100%; color: #4A5470; }
+.conf-numero[aria-pressed=true] { color: #fff; }
+/* Mancha do carimbo: quatro formas alternadas, para não parecer impressa. */
+.conf-numero[aria-pressed=true]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  margin: auto;
+  width: var(--mancha);
+  height: var(--mancha);
+  background: var(--carimbo);
+  border-radius: 51% 49% 46% 54% / 48% 53% 47% 52%;
+  animation: conf-carimbo .22s ease-out;
+}
+.conf-numero:nth-child(4n+1)::before { border-radius: 47% 53% 52% 48% / 54% 46% 53% 47%; }
+.conf-numero:nth-child(4n+2)::before { border-radius: 53% 47% 49% 51% / 46% 52% 48% 54%; }
+.conf-numero:nth-child(4n+3)::before { border-radius: 48% 52% 55% 45% / 52% 47% 53% 48%; }
+@keyframes conf-carimbo { from { transform: scale(1.5); opacity: 0; } }
+
+/* ── Situação das cartelas ── */
+.conf-resultado {
+  grid-area: resultado;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr) auto;
+  gap: var(--vao);
+  min-height: 0;
+}
+.conf-quadro {
+  container-type: size;
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+  column-gap: 5cqw;
+  padding: var(--vao) calc(var(--vao) * 1.4);
+  border-radius: 14px;
+  background: var(--azul-escuro);
+  overflow: hidden;
+}
+/* contain: o título não pode alargar a coluna do total. */
+.conf-quadro h2 { grid-column: 1 / -1; contain: inline-size; font-size: clamp(11px, 13cqh, 24px); font-weight: 700; }
+.conf-total { align-self: center; font-size: min(62cqh, 30cqw); }
+.conf-lista { min-width: 0; height: 100%; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; gap: 5px; font-size: clamp(12px, min(12cqh, 7cqw), 26px); font-weight: 700; }
+.conf-lista li { width: 3.2em; padding: .2em 0; text-align: center; border-radius: 5px; background: var(--azul); }
+
+/* Canhoto: a vencedora é destacada do talão. */
+.conf-canhoto { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--papel); color: var(--azul); text-align: center; }
+.conf-canhoto::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 3px dashed var(--azul); }
+.conf-canhoto p { font-size: clamp(11px, 9cqh, 20px); font-weight: 600; }
+.conf-espera { align-self: center; }
+.conf-canhoto .conf-lista { justify-content: center; color: #fff; font-size: clamp(13px, min(22cqh, 12cqw), 60px); font-weight: 900; }
+.conf-vencedora { align-self: center; font-size: min(56cqh, 32cqw); }
+.conf-canhoto.venceu { background: var(--vitoria); color: var(--azul-escuro); }
+.conf-canhoto.venceu .conf-vencedora { animation: conf-chegada .5s ease-out; }
+.conf-rodape { font-size: clamp(11px, 1.9vmin, 18px); font-weight: 500; line-height: 1.3; }
+
+/* ── Em pé (celular, totem) ── */
+@media (max-aspect-ratio: 1/1) {
+  .conf {
+    grid-template:
+      "topo"      auto
+      "ultimos"   minmax(0, 1fr)
+      "resultado" minmax(0, 1.7fr)
+      "tabela"    minmax(0, 7fr)
+      / minmax(0, 1fr);
+  }
+  .conf-grade {
+    --letra: min(8cqw, 3.4cqh);
+    --mancha: min(17cqw, 5.9cqh);
+    grid-auto-flow: column;
+    grid-template: repeat(16, minmax(0, 1fr)) / repeat(5, minmax(0, 1fr));
+  }
+  .conf-letra { font-size: 1.15em; }
+  .conf-resultado { grid-template: minmax(0, 1fr) auto / repeat(3, minmax(0, 1fr)); }
+  .conf-rodape { grid-column: 1 / -1; }
+}
+@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+  .conf-topo { gap: 10px; }
+  .conf-topo h1 { font-size: 1.6em; }
+  .conf-topo nav { gap: 6px; }
+  .conf-topo nav :is(a, button) { padding: .5em .6em; }
+  .conf-quadro:not(.conf-canhoto) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); text-align: center; }
+  .conf-quadro:not(.conf-canhoto) .conf-lista { display: none; }
+}
+
+@media (max-width: 380px) {
+  .conf-topo { gap: 7px; font-size: 10.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conf *, .conf *::before { animation: none !important; }
+}

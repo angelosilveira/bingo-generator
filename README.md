@@ -102,6 +102,24 @@ cd frontend && npm run dev
 - ✅ Geração de cartelas com números únicos por coluna (regras do bingo)
 - ✅ Download do PDF com todas as cartelas
 - ✅ Histórico de bingos gerados
+- ✅ Números de cada cartela salvos: gerar o PDF de novo repete os mesmos números
+- ✅ Registro de cartelas vendidas e não vendidas (`/cartelas/:id`)
+- ✅ Conferência em tela cheia, sem rolagem: últimos números, tabela, cartelas por 2, por 1 e vencedora (cartela cheia)
+
+## Conferência computadorizada
+
+1. Publique o `firestore.rules` no Firebase Console (Firestore → Regras). Sem isso o navegador não lê as cartelas.
+2. No admin, abra **Cartelas** no bingo. Se ele foi impresso antes de o sistema salvar os números, use **Importar PDF** com o arquivo original.
+3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
+4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
+
+| Documento | Conteúdo |
+|-----------|----------|
+| `bingos/{id}/cartelas/{bloco}` | números das cartelas, 100 por documento |
+| `bingos/{id}/conferencia/vendas` | cartelas vendidas |
+| `bingos/{id}/conferencia/sorteio` | números sorteados, na ordem |
+
+Testes: `npm test` em `frontend/` e em `backend/`.
 
 ## Regras do Bingo (geração de números)
 

@@ -1,6 +1,7 @@
 import express from 'express'
 import { db } from '../services/firebase.js'
 import { gerarPDF } from '../services/pdfService.js'
+import { obterCartelas } from '../services/cartelasStore.js'
 
 const router = express.Router()
 
@@ -16,6 +17,9 @@ router.post('/gerar', async (req, res) => {
   const quantidade = Number(quantidadeCartelas)
   const fim = inicio + quantidade - 1
 
+  if (!Number.isInteger(inicio) || !Number.isInteger(quantidade) || inicio < 1 || quantidade < 1 || quantidade > 1000)
+    return res.status(400).json({ error: 'Faixa de cartelas inválida (de 1 a 1000 por vez).' })
+
   try {
     console.log(`🎱 Gerando cartelas ${inicio}–${fim} para bingo ${bingoId}…`)
 
@@ -25,13 +29,18 @@ router.post('/gerar', async (req, res) => {
       if (tmplSnap.exists && tmplSnap.data().html) customTemplate = tmplSnap.data().html
     } catch (e) { console.warn('⚠️ Sem template customizado:', e.message) }
 
+    const cartelas = await obterCartelas(bingoId, inicio, quantidade)
+
     const pdfBuffer = await gerarPDF({
-      quantidadeCartelas: quantidade, cartelajInicio: inicio,
+      cartelas,
       premio, premioImageBase64, premioImagens, contato,
       data, horario, local, valorCartela, customTemplate,
     })
 
-    await db.collection('bingos').doc(bingoId).update({ status: 'done', totalCartelas: fim, pdfGeneratedAt: new Date() })
+    // Reimprimir uma faixa antiga não pode diminuir o total já gerado.
+    const bingoRef = db.collection('bingos').doc(bingoId)
+    const totalAnterior = (await bingoRef.get()).data()?.totalCartelas || 0
+    await bingoRef.update({ status: 'done', totalCartelas: Math.max(totalAnterior, fim), pdfGeneratedAt: new Date() })
 
     res.set({
       'Content-Type': 'application/pdf',

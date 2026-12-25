@@ -4,6 +4,12 @@ service cloud.firestore {
     // Apenas usuários autenticados podem ler/escrever
     match /bingos/{docId} {
       allow read, write: if request.auth != null;
+
+      // cartelas/{bloco}: números de cada cartela
+      // conferencia/vendas e conferencia/sorteio: vendidas e números sorteados
+      match /{sub}/{subId} {
+        allow read, write: if request.auth != null;
+      }
     }
     // Config do template (salvar template customizado)
     match /config/{docId} {

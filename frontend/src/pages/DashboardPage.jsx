@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { collection, getDocs, orderBy, query, deleteDoc, doc } from 'firebase/firestore'
+import { Link, useNavigate } from 'react-router-dom'
+import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from '../services/firebase'
-import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil } from 'lucide-react'
+import { confirmarReimpressao, excluirBingo } from '../services/cartelas'
+import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil, MonitorPlay } from 'lucide-react'
 import { displayCurrency } from '../utils/currency'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
@@ -30,9 +31,11 @@ export default function DashboardPage() {
   useEffect(() => { fetchBingos() }, [])
 
   const handleDownload = async (id) => {
+    const bingo = bingos.find(b => b.id === id)
+    const inicio = Number(bingo.cartelajInicio) || 1
+    if (!await confirmarReimpressao(id, inicio, inicio + Number(bingo.quantidadeCartelas) - 1)) return
     toast.loading('Gerando PDF…', { id: 'pdf' })
     try {
-      const bingo = bingos.find(b => b.id === id)
       const res = await fetch(`${API_URL}/api/bingo/gerar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -56,7 +59,7 @@ export default function DashboardPage() {
     if (!confirm('Deletar este bingo? Esta ação não pode ser desfeita.')) return
     setDeletingId(id)
     try {
-      await deleteDoc(doc(db, 'bingos', id))
+      await excluirBingo(id)
       setBingos(prev => prev.filter(b => b.id !== id))
       toast.success('Bingo deletado.')
     } catch {
@@ -123,6 +126,14 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
+                  <Link to={`/cartelas/${b.id}`}
+                    className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
+                    <Ticket size={15} /> Cartelas
+                  </Link>
+                  <Link to={`/?bingo=${b.id}`}
+                    className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
+                    <MonitorPlay size={15} /> Conferir
+                  </Link>
                   {statusBadge(b)}
                   <button onClick={() => navigate(`/editar/${b.id}`)}
                     className="p-2 text-gray-400 hover:text-[#0D1F3C] hover:bg-blue-50 rounded-lg transition-colors"

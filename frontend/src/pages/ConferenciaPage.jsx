@@ -1,169 +1,199 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { toast } from 'react-hot-toast'
+import { useAuth } from '../contexts/AuthContext'
+import { mensagemDeErro, useConferencia } from '../hooks/useConferencia'
+import { useQuantosCabem } from '../hooks/useQuantosCabem'
+import { buscarBingo, buscarBingoMaisRecente, marcarSorteado, zerarSorteio } from '../services/cartelas'
+import { LETRAS, TOTAL_NUMEROS, apurar, formatarCartela, letraDe, numerosDaLetra } from '../utils/conferencia'
+import './conferencia.css'
 
-const COLS = {
-  B: { range: [1, 15],  bg: '#0D1F3C' },
-  I: { range: [16, 30], bg: '#E8A000' },
-  N: { range: [31, 45], bg: '#0D1F3C' },
-  G: { range: [46, 60], bg: '#E8A000' },
-  O: { range: [61, 75], bg: '#0D1F3C' },
-}
-
-function getColuna(n) {
-  for (const [col, { range: [min, max] }] of Object.entries(COLS)) {
-    if (n >= min && n <= max) return col
-  }
-  return 'B'
-}
+const CHAVE_ULTIMO_BINGO = 'conferencia:bingo'
 
 export default function ConferenciaPage() {
+  const { user } = useAuth()
+  return user ? <ConferenciaDoBingo /> : <ConferenciaAvulsa />
+}
+
+/** Sem login (ou sem acesso ao banco): só a tabela, guardada nesta aba. */
+function ConferenciaAvulsa({ bingo, aviso }) {
   const [sorteados, setSorteados] = useState([])
-  const [animando, setAnimando] = useState(null)
+  return (
+    <Tela
+      bingo={bingo}
+      sorteados={sorteados}
+      onMarcar={(n, sorteado) => setSorteados(s => sorteado ? [...s, n] : s.filter(x => x !== n))}
+      onZerar={() => setSorteados([])}
+      aviso={aviso || <><Link to="/login">Entre na sua conta</Link> para conferir as cartelas vendidas.</>}
+    />
+  )
+}
 
-  const totalFaltam = 75 - sorteados.length
-  const sorteadosReverso = [...sorteados].reverse()
+function useBingoDaTela() {
+  const [params] = useSearchParams()
+  const pedido = params.get('bingo')
+  const [estado, setEstado] = useState({ bingo: null, carregando: true, erro: null })
 
-  const toggleNumero = (n) => {
-    if (sorteados.includes(n)) {
-      if (!window.confirm(`Desmarcar o número ${n}?`)) return
-      setSorteados(prev => prev.filter(x => x !== n))
-    } else {
-      setSorteados(prev => [...prev, n])
-      setAnimando(n)
-      setTimeout(() => setAnimando(null), 600)
+  useEffect(() => {
+    let ativo = true
+    const carregar = async () => {
+      const id = pedido || localStorage.getItem(CHAVE_ULTIMO_BINGO)
+      const bingo = (id && await buscarBingo(id)) || await buscarBingoMaisRecente()
+      if (!ativo) return
+      if (bingo) localStorage.setItem(CHAVE_ULTIMO_BINGO, bingo.id)
+      setEstado({ bingo, carregando: false, erro: null })
     }
-  }
+    carregar().catch(erro => ativo && setEstado({ bingo: null, carregando: false, erro }))
+    return () => { ativo = false }
+  }, [pedido])
 
-  const resetar = () => {
-    if (sorteados.length === 0) return
-    if (!window.confirm('Zerar todos os números sorteados?')) return
-    setSorteados([])
+  return estado
+}
+
+function ConferenciaDoBingo() {
+  const { bingo, carregando: carregandoBingo, erro: erroBingo } = useBingoDaTela()
+  const { cartelas, vendidas, sorteados, carregando, erro } = useConferencia(bingo?.id)
+  const apuracao = useMemo(
+    () => cartelas && vendidas && sorteados ? apurar(cartelas, vendidas, sorteados) : null,
+    [cartelas, vendidas, sorteados])
+
+  if (erro || erroBingo) return <ConferenciaAvulsa bingo={bingo} aviso={mensagemDeErro(erro || erroBingo)} />
+  if (!carregandoBingo && !bingo)
+    return <ConferenciaAvulsa aviso={<><Link to="/novo">Crie um bingo</Link> para conferir as cartelas.</>} />
+  if (carregando) return <div className="conf conf-carregando">Carregando o bingo…</div>
+
+  const falhou = err => toast.error(mensagemDeErro(err))
+  const linkCartelas = `/cartelas/${bingo.id}`
+
+  let aviso = null
+  if (vendidas.size === 0)
+    aviso = <>Nenhuma cartela vendida ainda. <Link to={linkCartelas}>Registre as vendidas</Link> para começar a conferir.</>
+  else if (apuracao.semNumeros.length > 0)
+    aviso = <><strong>{apuracao.semNumeros.length} vendidas fora da conferência</strong>, sem os números salvos. <Link to={linkCartelas}>Importe o PDF impresso</Link>.</>
+
+  return (
+    <Tela
+      bingo={bingo}
+      sorteados={sorteados}
+      onMarcar={(n, sorteado) => marcarSorteado(bingo.id, n, sorteado).catch(falhou)}
+      onZerar={() => zerarSorteio(bingo.id).catch(falhou)}
+      apuracao={apuracao}
+      aviso={aviso}
+    />
+  )
+}
+
+function Tela({ bingo, sorteados, onMarcar, onZerar, apuracao, aviso }) {
+  const alternar = (n) => {
+    const jaSaiu = sorteados.includes(n)
+    if (jaSaiu && !window.confirm(`Desmarcar o número ${n}?`)) return
+    onMarcar(n, !jaSaiu)
+  }
+  const zerar = () => {
+    if (window.confirm('Zerar todos os números sorteados?')) onZerar()
   }
 
   return (
-    <div style={{ minHeight: '100dvh', background: '#F2F5FA', display: 'flex', flexDirection: 'column', WebkitTapHighlightColor: 'transparent' }}>
-
-      {/* HEADER */}
-      <header style={{
-        background: 'linear-gradient(135deg,#0D1F3C 0%,#182E50 60%,#0D1F3C 100%)',
-        padding: '12px 16px', display: 'flex', alignItems: 'center',
-        justifyContent: 'space-between', flexShrink: 0,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 28 }}>🎱</span>
-          <div>
-            <div style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 'clamp(20px,5vw,30px)', color: '#E8A000', letterSpacing: 4, lineHeight: 1 }}>BINGO</div>
-            <div style={{ color: '#93c5fd', fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase' }}>Tabela de Conferência</div>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div style={{ background: '#E8A000', borderRadius: 10, padding: '6px 14px', textAlign: 'center' }}>
-            <div style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 'clamp(20px,5vw,28px)', color: '#0D1F3C', lineHeight: 1 }}>{sorteados.length}</div>
-            <div style={{ fontSize: 9, fontWeight: 900, color: '#0D1F3C', letterSpacing: 1.5, textTransform: 'uppercase' }}>Sorteados</div>
-          </div>
-          <div style={{ background: 'rgba(255,255,255,.12)', borderRadius: 10, padding: '6px 14px', textAlign: 'center', border: '1px solid rgba(255,255,255,.2)' }}>
-            <div style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 'clamp(20px,5vw,28px)', color: '#fff', lineHeight: 1 }}>{totalFaltam}</div>
-            <div style={{ fontSize: 9, fontWeight: 900, color: '#93c5fd', letterSpacing: 1.5, textTransform: 'uppercase' }}>Faltam</div>
-          </div>
-          {sorteados.length > 0 && (
-            <button onClick={resetar} style={{
-              background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.2)',
-              color: '#fff', borderRadius: 10, padding: '6px 12px',
-              fontSize: 11, fontWeight: 700, cursor: 'pointer',
-            }}>
-              ↺ Zerar
-            </button>
-          )}
-        </div>
+    <main className="conf">
+      <header className="conf-topo">
+        <h1>BINGO</h1>
+        <p className="conf-premio">{bingo?.premio || 'Tabela de conferência'}</p>
+        <p className="conf-placar"><strong>{sorteados.length}</strong> sorteados</p>
+        <p className="conf-placar"><strong>{TOTAL_NUMEROS - sorteados.length}</strong> faltam</p>
+        <nav>
+          {bingo && <Link to={`/cartelas/${bingo.id}`}>Cartelas</Link>}
+          <button type="button" onClick={zerar} disabled={sorteados.length === 0}>Zerar</button>
+        </nav>
       </header>
+      <Ultimos sorteados={sorteados} />
+      <Tabela sorteados={sorteados} onAlternar={alternar} />
+      <Resultado apuracao={apuracao} aviso={aviso} />
+    </main>
+  )
+}
 
-      {/* CONTEÚDO */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 8px', maxWidth: 900, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+function Ultimos({ sorteados }) {
+  const ultimo = sorteados.at(-1)
+  const anteriores = sorteados.slice(0, -1).reverse()
+  const [ref, cabem] = useQuantosCabem(anteriores.length)
 
-        {/* HISTÓRICO — acima da grade */}
-        <div style={{ background: '#fff', borderRadius: 16, padding: '12px 10px', boxShadow: '0 1px 4px rgba(0,0,0,.06)', border: '1px solid #e5eaf2' }}>
-          <div style={{ fontSize: 11, fontWeight: 900, color: '#888', letterSpacing: 2, textTransform: 'uppercase', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-            Ordem de sorteio
-            <span style={{ background: '#f0f4fa', color: '#666', fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 20, letterSpacing: 1, textTransform: 'none' }}>último → primeiro</span>
-          </div>
-          {sorteadosReverso.length === 0 ? (
-            <div style={{ textAlign: 'center', color: '#ccc', fontSize: 13, padding: '16px 0', fontWeight: 500 }}>
-              Clique nos números abaixo para sorteá-los
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {sorteadosReverso.map((n, i) => {
-                const col = getColuna(n)
-                const { bg } = COLS[col]
-                const isUltimo = i === 0
-                const ordemReal = sorteados.length - i
-                return (
-                  <div key={n} style={{
-                    display: 'flex', alignItems: 'center', gap: 5,
-                    background: isUltimo ? bg : '#F8FAFF',
-                    border: isUltimo ? 'none' : '1.5px solid #E2E8F2',
-                    borderRadius: 10, padding: '5px 10px 5px 7px',
-                    boxShadow: isUltimo ? '0 2px 8px rgba(0,0,0,.2)' : 'none',
-                    transform: isUltimo ? 'scale(1.05)' : 'scale(1)',
-                  }}>
-                    <span style={{ fontSize: 9, fontWeight: 700, color: isUltimo ? 'rgba(255,255,255,.65)' : '#bbb', minWidth: 16, textAlign: 'right' }}>{ordemReal}º</span>
-                    <div style={{ width: 20, height: 20, borderRadius: 5, background: isUltimo ? 'rgba(255,255,255,.25)' : bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <span style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 11, color: '#fff', fontWeight: 900 }}>{col}</span>
-                    </div>
-                    <span style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 20, fontWeight: 900, color: isUltimo ? '#fff' : '#0D1F3C', lineHeight: 1, minWidth: 24, textAlign: 'center' }}>{n}</span>
-                    {isUltimo && (
-                      <span style={{ fontSize: 8, fontWeight: 900, color: 'rgba(255,255,255,.8)', background: 'rgba(255,255,255,.15)', padding: '1px 5px', borderRadius: 6, textTransform: 'uppercase', letterSpacing: 1 }}>ÚLTIMO</span>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* GRADE DE NÚMEROS */}
-        <div style={{ background: '#fff', borderRadius: 16, padding: '12px 10px', boxShadow: '0 1px 4px rgba(0,0,0,.06)', border: '1px solid #e5eaf2' }}>
-          {/* Cabeçalho B I N G O */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 4, marginBottom: 4 }}>
-            {Object.entries(COLS).map(([col, { bg }]) => (
-              <div key={col} style={{ background: bg, borderRadius: 8, textAlign: 'center', padding: '8px 0', fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 'clamp(18px,4vw,28px)', color: '#fff', letterSpacing: 2 }}>{col}</div>
-            ))}
-          </div>
-          {/* Números */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 4 }}>
-            {Array.from({ length: 15 }, (_, row) =>
-              Object.entries(COLS).map(([col, { bg, range: [min] }]) => {
-                const n = min + row
-                const isSorteado = sorteados.includes(n)
-                const isAnim = animando === n
-                const ordem = isSorteado ? sorteados.indexOf(n) + 1 : null
-                return (
-                  <div key={n}
-                    onClick={() => toggleNumero(n)}
-                    onTouchEnd={e => { e.preventDefault(); toggleNumero(n) }}
-                    tabIndex={-1}
-                    style={{
-                      aspectRatio: '1/1', borderRadius: 8,
-                      display: 'flex', flexDirection: 'column',
-                      alignItems: 'center', justifyContent: 'center',
-                      cursor: 'pointer', userSelect: 'none', position: 'relative',
-                      transition: 'all .2s',
-                      background: isSorteado ? bg : '#F8FAFF',
-                      border: isSorteado ? 'none' : '2px solid #E2E8F2',
-                      transform: isAnim ? 'scale(1.18)' : 'scale(1)',
-                      boxShadow: isAnim ? `0 0 0 3px ${bg}55` : isSorteado ? '0 2px 6px rgba(0,0,0,.15)' : 'none',
-                    }}>
-                    <span style={{ fontFamily: "Impact,'Arial Black',Arial,sans-serif", fontSize: 'clamp(13px,3.2vw,22px)', fontWeight: 900, color: isSorteado ? '#fff' : '#0D1F3C', lineHeight: 1 }}>{n}</span>
-                    {isSorteado && ordem && (
-                      <span style={{ position: 'absolute', bottom: 2, right: 3, fontSize: 'clamp(6px,1.2vw,9px)', color: 'rgba(255,255,255,.75)', fontWeight: 700, lineHeight: 1 }}>{ordem}º</span>
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </div>
-
+  return (
+    <section className="conf-ultimos" aria-label="Últimos números sorteados">
+      <div className="conf-ultimo" aria-live="polite">
+        {ultimo
+          ? <><span className="conf-rotulo">Último</span><b key={ultimo}><i>{letraDe(ultimo)}</i>{ultimo}</b></>
+          : <span className="conf-vazio">Toque no primeiro número sorteado</span>}
       </div>
-    </div>
+      {anteriores.length > 0 && (
+        <ol className="conf-anteriores" ref={ref} aria-label="Anteriores, do mais recente ao mais antigo">
+          {anteriores.slice(0, cabem).map(n => <li key={n}><i>{letraDe(n)}</i>{n}</li>)}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+function Tabela({ sorteados, onAlternar }) {
+  const ordem = new Map(sorteados.map((n, i) => [n, i + 1]))
+  return (
+    <section className="conf-tabela" aria-label="Tabela de conferência">
+      <div className="conf-grade">
+        {LETRAS.map((letra, i) => [
+          <div key={letra} className="conf-letra">{letra}</div>,
+          ...numerosDaLetra(i).map(n => (
+            <button key={n} type="button" className="conf-numero" aria-pressed={ordem.has(n)} onClick={() => onAlternar(n)}>
+              <span>{n}</span>
+              {ordem.has(n) && <small>{ordem.get(n)}º</small>}
+            </button>
+          )),
+        ])}
+      </div>
+    </section>
+  )
+}
+
+function Resultado({ apuracao, aviso }) {
+  const { porDuas = [], porUma = [], vencedoras = [], bolaDaVitoria, emJogo } = apuracao || {}
+  const venceu = vencedoras.length > 0
+  return (
+    <aside className="conf-resultado" aria-label="Situação das cartelas vendidas">
+      <Quadro titulo="Por 2 números" cartelas={porDuas} ativo={!!apuracao} />
+      <Quadro titulo="Por 1 número" cartelas={porUma} ativo={!!apuracao} />
+      <section className={`conf-quadro conf-canhoto ${venceu ? 'venceu' : ''}`} aria-live="assertive">
+        <h2>{vencedoras.length > 1 ? `${vencedoras.length} vencedoras` : 'Vencedora'}</h2>
+        {venceu ? (
+          <>
+            {vencedoras.length === 1
+              ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
+              : <ListaCartelas cartelas={vencedoras} />}
+            <p>Fechou na {bolaDaVitoria}ª bola</p>
+          </>
+        ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
+      </section>
+      <p className="conf-rodape">{aviso || <>{emJogo} cartelas vendidas em jogo</>}</p>
+    </aside>
+  )
+}
+
+function Quadro({ titulo, cartelas, ativo }) {
+  return (
+    <section className="conf-quadro">
+      <h2>{titulo}</h2>
+      <strong className="conf-total">{ativo && cartelas.length}</strong>
+      <ListaCartelas cartelas={cartelas} />
+    </section>
+  )
+}
+
+/** Mostra as cartelas que cabem; o resto vira "+12" em vez de sumir ou rolar. */
+function ListaCartelas({ cartelas }) {
+  const [ref, cabem] = useQuantosCabem(cartelas.length)
+  const mostrar = cartelas.length > cabem ? Math.max(0, cabem - 1) : cartelas.length
+  const resto = cartelas.length - mostrar
+  return (
+    <ul className="conf-lista" ref={ref}>
+      {cartelas.slice(0, mostrar).map(n => <li key={n}>{formatarCartela(n)}</li>)}
+      {resto > 0 && <li>+{resto}</li>}
+    </ul>
   )
 }

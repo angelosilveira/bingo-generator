@@ -1,5 +1,4 @@
 import puppeteer from 'puppeteer'
-import { gerarCartela } from './bingoGenerator.js'
 import { gerarHTMLCartela } from '../templates/cartela.js'
 import { fmtValor } from '../utils/format.js'
 
@@ -60,7 +59,7 @@ html, body { width:794px !important; height:auto !important; overflow:visible !i
 }
 
 export async function gerarPDF({
-  quantidadeCartelas, cartelajInicio = 1,
+  cartelas,
   premio, premioImageBase64, premioImagens, contato,
   data, horario, local, valorCartela, customTemplate,
 }) {
@@ -76,14 +75,11 @@ export async function gerarPDF({
   const mergedDoc = await PDFDocument.create()
 
   try {
-    const todasCartelas = Array.from({ length: quantidadeCartelas }, (_, i) => ({
-      numero: cartelajInicio + i, rows: gerarCartela(),
-    }))
     const lotes = []
-    for (let i = 0; i < todasCartelas.length; i += BATCH_SIZE)
-      lotes.push(todasCartelas.slice(i, i + BATCH_SIZE))
+    for (let i = 0; i < cartelas.length; i += BATCH_SIZE)
+      lotes.push(cartelas.slice(i, i + BATCH_SIZE))
 
-    console.log(`📦 ${cartelajInicio}–${cartelajInicio + quantidadeCartelas - 1} → ${lotes.length} lotes`)
+    console.log(`📦 ${cartelas[0].numero}–${cartelas.at(-1).numero} → ${lotes.length} lotes`)
 
     for (let li = 0; li < lotes.length; li++) {
       console.log(`  → Lote ${li + 1}/${lotes.length}`)

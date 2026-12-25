@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { doc, getDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../services/firebase'
+import { confirmarReimpressao } from '../services/cartelas'
 import { Loader2, Plus, ImagePlus, X, Save, CheckCircle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
@@ -134,6 +135,7 @@ export default function EditBingoPage() {
     const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.premio || !form.data || !form.local || !form.valorCartela) { toast.error('Preencha todos os campos.'); return }
+    if (!await confirmarReimpressao(id, Number(form.cartelajInicio), Math.min(cartelaFim, totalGeradas))) return
     setSubmitting(true)
 
     const CHUNK = 100
@@ -155,7 +157,7 @@ export default function EditBingoPage() {
     try {
       await updateDoc(doc(db, 'bingos', id), {
         ...form, premioImagens, premioImageBase64: premioImagens[0] || null,
-        status: 'processing', totalCartelas: cartelaFim, updatedAt: new Date(),
+        status: 'processing', totalCartelas: Math.max(totalGeradas, cartelaFim), updatedAt: new Date(),
       })
 
       const { PDFDocument } = await import('https://cdn.skypack.dev/pdf-lib')
