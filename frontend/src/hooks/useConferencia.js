@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ouvirConferencia } from '../services/cartelas'
 import { listarPedras } from '../utils/sorteio'
 
-const VAZIO = { cartelas: null, vendidas: null, ordem: null, erro: null }
+const VAZIO = { cartelas: null, vendidas: null, ordem: null, sincronizado: false, erro: null }
 
 /** Cartelas, vendas e sorteio de um bingo, em tempo real. */
 export function useConferencia(bingoId) {
@@ -12,7 +12,11 @@ export function useConferencia(bingoId) {
     setEstado(VAZIO)
     if (!bingoId) return
     return ouvirConferencia(bingoId, {
-      aoMudar: parte => setEstado(e => ({ ...e, ...parte })),
+      aoMudar: parte => setEstado(e => {
+        const novo = { ...e, ...parte }
+        // Uma vez recebidos do servidor, os dados já estão no disco: não volta atrás.
+        return { ...novo, sincronizado: e.sincronizado || !!(novo.cartelasSalvas && novo.vendasSalvas && novo.sorteioSalvo) }
+      }),
       aoFalhar: erro => setEstado(e => ({ ...e, erro })),
     })
   }, [bingoId])

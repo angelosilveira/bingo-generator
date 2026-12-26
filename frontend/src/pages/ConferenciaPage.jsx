@@ -3,13 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { useAuth } from '../contexts/AuthContext'
 import { mensagemDeErro, useConferencia, useDurou } from '../hooks/useConferencia'
+import { useProntoOffline } from '../hooks/useProntoOffline'
 import { useLetraQueCabe } from '../hooks/useLetraQueCabe'
 import { useQuantosCabem } from '../hooks/useQuantosCabem'
 import { useTelaAcesa } from '../hooks/useTelaAcesa'
 import {
   buscarIdMaisRecente, desmarcarPedra, marcarPedra, ouvirBingo, restaurarSorteio, zerarSorteio,
 } from '../services/cartelas'
-import { LETRAS, TOTAL_NUMEROS, apurar, formatarCartela, letraDe, numerosDaLetra } from '../utils/conferencia'
+import { LETRAS, TOTAL_NUMEROS, apurar, formatarCartela, letraDe, numerosDaLetra, numerosDoBingo } from '../utils/conferencia'
 import { listarPedras, posicaoAoMarcar } from '../utils/sorteio'
 import './conferencia.css'
 
@@ -84,12 +85,18 @@ function useBingoDaTela() {
 function ConferenciaDoBingo() {
   const { bingo, carregando: carregandoBingo, erro: erroBingo } = useBingoDaTela()
   const {
-    cartelas, vendidas, ordem, anterior, sorteados, sorteioSalvo, sorteioDesconhecido, carregando, erro,
+    cartelas, vendidas, ordem, anterior, sorteados, sorteioSalvo, sorteioDesconhecido, sincronizado, carregando, erro,
   } = useConferencia(bingo?.id)
   const apuracao = useMemo(
     () => cartelas && vendidas && sorteados ? apurar(cartelas, vendidas, sorteados) : null,
     [cartelas, vendidas, sorteados])
   const semInternet = useDurou(sorteioSalvo === false, 2500)
+  const numeros = useMemo(() => bingo && cartelas ? numerosDoBingo(bingo, cartelas) : [], [bingo, cartelas])
+  const offline = useProntoOffline({
+    sincronizado,
+    totalCartelas: numeros.length,
+    semNumeros: cartelas ? numeros.filter(n => !cartelas.has(n)).length : 0,
+  })
   // Duas marcações rápidas podem chegar antes de a tela atualizar; não repete a posição.
   const ultimaPosicao = useRef(0)
   const desmarcada = useRef(null)
@@ -118,7 +125,7 @@ function ConferenciaDoBingo() {
   if (sorteioDesconhecido && semInternet)
     aviso = <strong>Sem internet, e este bingo nunca foi aberto neste aparelho. Pedras marcadas em outro não aparecem aqui.</strong>
   else if (vendidas.size === 0)
-    aviso = <>Nenhuma cartela vendida ainda. <Link to={linkCartelas}>Registre as vendidas</Link> para começar a conferir.</>
+    aviso = <>Nenhuma cartela vendida. <Link to={linkCartelas}>Registrar vendidas</Link></>
   else if (apuracao.semNumeros.length > 0)
     aviso = <><strong>{apuracao.semNumeros.length} de {vendidas.size} vendidas fora da conferência</strong>, sem os números salvos. <Link to={linkCartelas}>Importe o PDF impresso</Link>.</>
 
@@ -135,13 +142,14 @@ function ConferenciaDoBingo() {
       apuracao={apuracao}
       aviso={aviso}
       semInternet={semInternet}
+      offline={<ProntoOffline offline={offline} totalCartelas={numeros.length} linkCartelas={linkCartelas} />}
     />
   )
 }
 
 const nomeDaPedra = (n) => `${letraDe(n)}${n}`
 
-function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, aviso, semInternet }) {
+function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, aviso, semInternet, offline }) {
   useTelaAcesa()
   const premio = bingo?.premio?.trim() || 'Tabela de conferência'
   // Nome longo vai em duas linhas; a folga cobre a quebra, que não cai bem no meio.
@@ -182,7 +190,7 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
 
       <Ultimos sorteados={sorteados} onRestaurar={onRestaurar} />
       <Tabela sorteados={sorteados} onTocar={n => sorteados.includes(n) ? setPergunta(n) : onMarcar(n)} />
-      <Resultado apuracao={apuracao} aviso={aviso} semInternet={semInternet} />
+      <Resultado apuracao={apuracao} aviso={aviso} semInternet={semInternet} offline={offline} />
 
       {pergunta && (
         <Dialogo titulo={`Desmarcar ${nomeDaPedra(pergunta)}?`} onFechar={() => setPergunta(null)}>
@@ -264,7 +272,7 @@ function Tabela({ sorteados, onTocar }) {
   )
 }
 
-function Resultado({ apuracao, aviso, semInternet }) {
+function Resultado({ apuracao, aviso, semInternet, offline }) {
   const { porDuas = [], porUma = [], vencedoras = [], bolaDaVitoria, emJogo } = apuracao || {}
   const venceu = vencedoras.length > 0
   return (
@@ -283,13 +291,60 @@ function Resultado({ apuracao, aviso, semInternet }) {
           </>
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
-      <p className="conf-rodape" role="status">
+      <div className="conf-rodape" role="status">
         {aviso || <><strong>{emJogo}</strong> {emJogo === 1 ? 'cartela vendida' : 'cartelas vendidas'} em jogo</>}
         {apuracao && (semInternet
           ? <strong className="conf-offline">Sem internet. O sorteio está salvo neste aparelho.</strong>
-          : <span className="conf-salvo"> · sorteio salvo</span>)}
-      </p>
+          : offline)}
+      </div>
     </aside>
+  )
+}
+
+/** Linha do rodapé que diz se dá para levar este aparelho a um lugar sem internet. */
+function ProntoOffline({ offline, totalCartelas, linkCartelas }) {
+  const [aberto, setAberto] = useState(false)
+  const { app, dados, numeros, pronto, servidoAqui } = offline
+  // Logo ao abrir, a verificação ainda está correndo: não alarma à toa.
+  const falta = useDurou(!pronto, 4000)
+
+  const abrir = () => {
+    setAberto(true)
+    // Pede ao navegador para não apagar os dados quando faltar espaço.
+    navigator.storage?.persist?.().catch(() => {})
+  }
+  const itens = [
+    [app, 'O sistema abre sem internet',
+      servidoAqui ? 'Ele roda neste computador. Deixe a janela do front-end aberta.' : null,
+      'Recarregue a página com internet e espere alguns segundos.'],
+    [dados, 'Vendas e sorteio deste bingo guardados aqui', null,
+      'Mantenha esta página aberta com internet. Não use aba anônima.'],
+    [numeros, totalCartelas ? `Números das ${totalCartelas} cartelas guardados aqui` : 'Números das cartelas guardados aqui', null,
+      <>{totalCartelas ? 'Há cartelas sem os números do papel.' : 'Este bingo ainda não tem cartelas.'} <Link to={linkCartelas}>Abrir Cartelas</Link></>],
+  ]
+
+  return (
+    <>
+      <button type="button" className={`conf-pronto ${pronto ? 'sim' : ''}`} onClick={abrir}>
+        {pronto ? '✓ Pronto para usar sem internet' : falta ? '⚠ Não está pronto para usar sem internet' : 'Verificando uso sem internet…'}
+      </button>
+      {aberto && (
+        <Dialogo titulo={pronto ? 'Pronto para usar sem internet' : 'Falta preparar este aparelho'} onFechar={() => setAberto(false)}>
+          <ul className="conf-checagem">
+            {itens.map(([ok, texto, detalhe, comoResolver]) => (
+              <li key={texto} className={ok ? 'ok' : ''}>
+                <b aria-hidden="true">{ok ? '✓' : '✗'}</b>
+                <span><strong>{texto}</strong>{(ok ? detalhe : comoResolver) && <small>{ok ? detalhe : comoResolver}</small>}</span>
+              </li>
+            ))}
+          </ul>
+          <p>Vale só para este navegador, neste aparelho. Não saia da conta nem limpe os dados do navegador até o fim do bingo.</p>
+          <div className="conf-acoes">
+            <button type="button" onClick={() => setAberto(false)}>Fechar</button>
+          </div>
+        </Dialogo>
+      )}
+    </>
   )
 }
 

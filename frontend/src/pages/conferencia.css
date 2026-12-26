@@ -179,6 +179,13 @@
 .conf-rodape { font-size: clamp(13px, 2.5vmin, 28px); font-weight: 600; line-height: 1.3; }
 
 .conf-offline { display: block; color: var(--vitoria); }
+.conf-pronto { display: block; font-size: .92em; font-weight: 700; text-align: left; color: var(--vitoria); }
+.conf-pronto.sim { color: #9BF0C4; }
+.conf-checagem { margin-bottom: 1em; }
+.conf-checagem li { display: flex; gap: .6em; padding: .5em 0; border-bottom: 1px solid var(--linha); }
+.conf-checagem b { flex-shrink: 0; width: 1.5em; height: 1.5em; line-height: 1.5em; text-align: center; border-radius: 50%; background: #B3261E; color: #fff; }
+.conf-checagem .ok b { background: #0B7A44; }
+.conf-checagem small { display: block; font-size: .9em; color: #4A5470; }
 
 /* ── Desfazer o zerar e retomada ── */
 .conf-restaurar { flex-shrink: 0; padding: .6em 1em; border-radius: 8px; background: var(--azul-escuro); font-weight: 700; font-size: clamp(13px, 2.1vmin, 22px); }
@@ -199,7 +206,7 @@
     grid-template:
       "topo"      auto
       "ultimos"   minmax(0, 1fr)
-      "resultado" minmax(0, 1.7fr)
+      "resultado" minmax(0, 2fr)
       "tabela"    minmax(0, 7fr)
       / minmax(0, 1fr);
   }

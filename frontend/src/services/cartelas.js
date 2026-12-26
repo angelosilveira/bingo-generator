@@ -53,7 +53,7 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
   const comEstado = { includeMetadataChanges: true }
   const salvo = ({ metadata }) => !metadata.fromCache && !metadata.hasPendingWrites
   const encerrar = [
-    onSnapshot(refBlocos(id), s => aoMudar({ cartelas: juntarBlocos(s) }), aoFalhar),
+    onSnapshot(refBlocos(id), comEstado, s => aoMudar({ cartelas: juntarBlocos(s), cartelasSalvas: salvo(s) }), aoFalhar),
     onSnapshot(refVendas(id), comEstado,
       s => aoMudar({ vendidas: new Set(s.data()?.vendidas), vendasSalvas: salvo(s) }), aoFalhar),
     onSnapshot(refSorteio(id), comEstado, s => aoMudar({
