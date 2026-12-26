@@ -146,18 +146,15 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
   // Nome longo vai em duas linhas; a folga cobre a quebra, que não cai bem no meio.
   const premioLongo = premio.length > 22
   const letrasPorLinha = premioLongo ? Math.ceil(premio.length / 2) + 5 : Math.max(6, premio.length)
-  const [pergunta, setPergunta] = useState(null) // { pedra, marcar }: toque à espera de confirmação
+  const [pergunta, setPergunta] = useState(null) // pedra já marcada em que tocaram
   // Abriu com sorteio em andamento: voltou de uma queda, ou é uma segunda tela.
   const [retomadoCom] = useState(sorteados.length)
   const [retomadaVista, setRetomadaVista] = useState(false)
 
   const responderSim = () => {
-    const { pedra, marcar } = pergunta
     setPergunta(null)
-    // Outro aparelho pode ter feito o mesmo com a pergunta aberta: aí não há o que mudar.
-    if (sorteados.includes(pedra) === marcar) return
-    if (marcar) onMarcar(pedra)
-    else onDesmarcar(pedra)
+    // Outro aparelho pode ter desmarcado com a pergunta aberta: aí não há o que mudar.
+    if (sorteados.includes(pergunta)) onDesmarcar(pergunta)
   }
   const zerar = () => {
     if (!window.confirm(`Zerar as ${sorteados.length} pedras sorteadas?`)) return
@@ -183,11 +180,11 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
       </header>
 
       <Ultimos sorteados={sorteados} onRestaurar={onRestaurar} />
-      <Tabela sorteados={sorteados} onTocar={n => setPergunta({ pedra: n, marcar: !sorteados.includes(n) })} />
+      <Tabela sorteados={sorteados} onTocar={n => sorteados.includes(n) ? setPergunta(n) : onMarcar(n)} />
       <Resultado apuracao={apuracao} aviso={aviso} semInternet={semInternet} />
 
       {pergunta && (
-        <Dialogo titulo={`${pergunta.marcar ? 'Marcar' : 'Desmarcar'} ${nomeDaPedra(pergunta.pedra)}?`} onFechar={() => setPergunta(null)}>
+        <Dialogo titulo={`Desmarcar ${nomeDaPedra(pergunta)}?`} onFechar={() => setPergunta(null)}>
           <div className="conf-acoes conf-sim-nao">
             <button type="button" onClick={responderSim}>Sim</button>
             <button type="button" onClick={() => setPergunta(null)}>Não</button>
