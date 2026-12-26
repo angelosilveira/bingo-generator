@@ -50,6 +50,7 @@
 .conf-topo h1 { font-size: 2em; font-stretch: 125%; }
 .conf-premio { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 1.15em; }
 .conf-placar { white-space: nowrap; }
+.conf-vendidas { color: var(--vitoria); }
 .conf-placar strong { font-size: 1.5em; font-weight: 800; }
 .conf-topo nav { display: flex; gap: 8px; }
 .conf-topo nav :is(a, button) {
@@ -190,6 +191,8 @@
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 640px) {
   .conf-topo { gap: 10px; }
+  .conf-vendidas { display: none; } /* sem espaço no topo: fica no rodapé dos quadros */
+  .conf-rodape strong { font-size: 1.25em; }
   .conf-topo h1 { font-size: 1.6em; }
   .conf-topo nav { gap: 6px; }
   .conf-topo nav :is(a, button) { padding: .5em .6em; }

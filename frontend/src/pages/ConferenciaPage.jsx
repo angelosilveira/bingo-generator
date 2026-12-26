@@ -113,13 +113,14 @@ function ConferenciaDoBingo() {
   else if (vendidas.size === 0)
     aviso = <>Nenhuma cartela vendida ainda. <Link to={linkCartelas}>Registre as vendidas</Link> para começar a conferir.</>
   else if (apuracao.semNumeros.length > 0)
-    aviso = <><strong>{apuracao.semNumeros.length} vendidas fora da conferência</strong>, sem os números salvos. <Link to={linkCartelas}>Importe o PDF impresso</Link>.</>
+    aviso = <><strong>{apuracao.semNumeros.length} de {vendidas.size} vendidas fora da conferência</strong>, sem os números salvos. <Link to={linkCartelas}>Importe o PDF impresso</Link>.</>
 
   return (
     <Tela
       key={bingo.id}
       bingo={bingo}
       sorteados={sorteados}
+      vendidas={vendidas.size}
       onMarcar={marcar}
       onDesmarcar={n => desmarcarPedra(bingo.id, n).catch(falhou)}
       onTrocar={(de, para) => trocarPedra(bingo.id, de, para, ordem[de]).catch(falhou)}
@@ -134,7 +135,7 @@ function ConferenciaDoBingo() {
 
 const nomeDaPedra = (n) => `${letraDe(n)}${n}`
 
-function Tela({ bingo, sorteados, onMarcar, onDesmarcar, onTrocar, onZerar, onRestaurar, apuracao, aviso, semInternet }) {
+function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onTrocar, onZerar, onRestaurar, apuracao, aviso, semInternet }) {
   useTelaAcesa()
   const [escolhida, setEscolhida] = useState(null) // pedra já marcada em que tocaram
   const [trocando, setTrocando] = useState(null) // pedra errada, à espera da certa
@@ -162,6 +163,9 @@ function Tela({ bingo, sorteados, onMarcar, onDesmarcar, onTrocar, onZerar, onRe
       <header className="conf-topo">
         <h1>BINGO</h1>
         <p className="conf-premio">{bingo?.premio || 'Tabela de conferência'}</p>
+        {vendidas !== undefined && (
+          <p className="conf-placar conf-vendidas"><strong>{vendidas}</strong> {vendidas === 1 ? 'vendida' : 'vendidas'}</p>
+        )}
         <p className="conf-placar"><strong>{sorteados.length}</strong> sorteados</p>
         <p className="conf-placar"><strong>{TOTAL_NUMEROS - sorteados.length}</strong> faltam</p>
         <nav>
@@ -280,7 +284,7 @@ function Resultado({ apuracao, aviso, semInternet }) {
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
       <p className="conf-rodape" role="status">
-        {aviso || <>{emJogo} cartelas vendidas em jogo</>}
+        {aviso || <><strong>{emJogo}</strong> {emJogo === 1 ? 'cartela vendida' : 'cartelas vendidas'} em jogo</>}
         {apuracao && (semInternet
           ? <strong className="conf-offline">Sem internet. O sorteio está salvo neste aparelho.</strong>
           : <span className="conf-salvo"> · sorteio salvo</span>)}
