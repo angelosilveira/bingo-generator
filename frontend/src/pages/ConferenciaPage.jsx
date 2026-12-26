@@ -271,7 +271,7 @@ function Resultado({ apuracao, aviso, semInternet }) {
     <aside className="conf-resultado" aria-label="Situação das cartelas vendidas">
       <Quadro titulo="Por 2 números" cartelas={porDuas} ativo={!!apuracao} />
       <Quadro titulo="Por 1 número" cartelas={porUma} ativo={!!apuracao} />
-      <section className={`conf-quadro conf-canhoto ${venceu ? 'venceu' : ''} ${vencedoras.length > 4 ? 'muitas' : ''}`} aria-live="assertive">
+      <section className={`conf-quadro conf-canhoto ${venceu ? 'venceu' : ''} ${vencedoras.length > 2 ? 'muitas' : ''}`} aria-live="assertive">
         <h2>{vencedoras.length > 1 ? `${vencedoras.length} vencedoras` : 'Vencedora'}</h2>
         {venceu ? (
           <>
@@ -279,7 +279,7 @@ function Resultado({ apuracao, aviso, semInternet }) {
               ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
               : <ListaCartelas cartelas={vencedoras} />}
             <p>{vencedoras.length > 1 ? 'Fecharam' : 'Fechou'} na {bolaDaVitoria}ª pedra</p>
-            {vencedoras.length > 4 && <VerCartelas titulo="Vencedoras" cartelas={vencedoras} />}
+            {vencedoras.length > 2 && <VerCartelas titulo="Vencedoras" cartelas={vencedoras} />}
           </>
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
@@ -295,11 +295,11 @@ function Resultado({ apuracao, aviso, semInternet }) {
 
 function Quadro({ titulo, cartelas, ativo }) {
   return (
-    // Com muitas cartelas, o total sobe para a linha do título e a lista usa a largura toda.
+    // Com muitas cartelas por 2, esse quadro ganha altura dos outros.
     <section className={`conf-quadro ${cartelas.length > 12 ? 'cheio' : ''}`}>
       <h2>{titulo}</h2>
       <strong className="conf-total">{ativo && cartelas.length}</strong>
-      <ListaCartelas cartelas={cartelas} />
+      <ListaCartelas cartelas={cartelas} minimoPorLinha={4} />
       <VerCartelas titulo={titulo} cartelas={cartelas} />
     </section>
   )
@@ -327,11 +327,11 @@ function VerCartelas({ titulo, cartelas }) {
 }
 
 /** Mostra todas as cartelas, com a letra ajustada ao espaço. Se nem assim couber, rola só a lista. */
-function ListaCartelas({ cartelas }) {
-  const [ref, letra] = useLetraQueCabe(cartelas.length)
+function ListaCartelas({ cartelas, minimoPorLinha }) {
+  const [ref, { letra, colunas }] = useLetraQueCabe(cartelas.length, minimoPorLinha)
   return (
     <div className="conf-lista" ref={ref}>
-      <ul style={{ fontSize: letra }}>
+      <ul style={{ fontSize: letra, '--colunas': colunas }}>
         {cartelas.map(n => <li key={n}>{formatarCartela(n)}</li>)}
       </ul>
     </div>

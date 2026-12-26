@@ -146,25 +146,21 @@
   container-type: size;
   position: relative;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
-  column-gap: 5cqw;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--vao) * .5) 12px;
   padding: var(--vao) calc(var(--vao) * 1.4);
   border-radius: 14px;
   background: var(--azul-escuro);
   overflow: hidden;
 }
-/* contain: o título não pode alargar a coluna do total. */
-.conf-quadro h2 { grid-column: 1 / -1; contain: inline-size; font-size: clamp(13px, 16cqh, 38px); font-weight: 800; line-height: 1.15; }
-.conf-total { align-self: center; font-size: min(62cqh, 30cqw); }
-.conf-lista { min-width: 0; min-height: 0; height: 100%; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #fff transparent; font-size: clamp(13px, min(14cqh, 8.5cqw), 36px); font-weight: 700; }
-/* Medidas repetidas em hooks/useLetraQueCabe.js, que calcula quantas cabem. */
-.conf-lista ul { min-height: 100%; display: flex; flex-wrap: wrap; align-content: center; gap: .25em; }
-.conf-lista li { width: 3em; height: 1.5em; line-height: 1.5em; text-align: center; border-radius: .2em; background: var(--azul); }
-.conf-quadro.cheio { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; row-gap: 2cqh; }
-.conf-quadro.cheio h2 { grid-column: 1; align-self: center; white-space: nowrap; font-size: clamp(13px, min(13cqh, 7.5cqw), 34px); }
-.conf-quadro.cheio .conf-total { font-size: clamp(22px, min(22cqh, 13cqw), 56px); }
-.conf-quadro.cheio .conf-lista { grid-column: 1 / -1; }
-.conf-quadro.cheio .conf-lista ul { align-content: flex-start; }
+.conf-quadro h2 { white-space: nowrap; font-size: clamp(13px, min(16cqh, 7.6cqw), 38px); font-weight: 800; line-height: 1.15; }
+.conf-total { font-size: clamp(22px, min(34cqh, 17cqw), 84px); }
+.conf-lista { grid-column: 1 / -1; min-width: 0; min-height: 0; height: 100%; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #fff transparent; font-size: clamp(13px, min(19cqh, 9.5cqw), 48px); font-weight: 800; }
+/* Medidas repetidas em hooks/useLetraQueCabe.js, que calcula a letra e as colunas. */
+.conf-lista ul { display: grid; grid-template-columns: repeat(var(--colunas), minmax(0, 1fr)); gap: .25em; }
+.conf-lista li { height: 1.5em; line-height: 1.5em; text-align: center; border-radius: .2em; background: var(--azul); }
+.conf-quadro.cheio .conf-total { font-size: clamp(20px, min(19cqh, 13cqw), 56px); }
 .conf-ver { display: none; }
 .conf-todas { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.2em, 1fr)); gap: 6px; font-size: 1.1em; font-weight: 800; font-variant-numeric: tabular-nums; }
 .conf-todas li { padding: .35em 0; text-align: center; border-radius: 6px; background: var(--azul); color: #fff; }
@@ -174,7 +170,8 @@
 .conf-canhoto::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 3px dashed var(--azul); }
 .conf-canhoto p { font-size: clamp(12px, min(11cqh, 7cqw), 32px); font-weight: 700; line-height: 1.2; }
 .conf-espera { align-self: center; }
-.conf-canhoto .conf-lista ul { justify-content: center; }
+.conf-canhoto .conf-lista ul { min-height: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; }
+.conf-canhoto .conf-lista li { width: 3em; }
 .conf-canhoto .conf-lista { color: #fff; font-size: clamp(13px, min(22cqh, 12cqw), 60px); font-weight: 900; }
 .conf-vencedora { align-self: center; font-size: min(56cqh, 32cqw); }
 .conf-canhoto.venceu { background: var(--vitoria); color: var(--azul-escuro); }
@@ -227,9 +224,10 @@
   .conf-quadro:not(.conf-canhoto) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); text-align: center; }
   .conf-quadro:not(.conf-canhoto) .conf-lista, .conf-canhoto.muitas .conf-lista { display: none; }
   .conf-canhoto.muitas p { align-self: center; }
-  .conf-quadro.cheio h2, .conf-quadro .conf-total { grid-column: 1; }
-  .conf-quadro.cheio h2 { font-size: clamp(13px, 16cqh, 38px); white-space: normal; }
-  .conf-quadro.cheio .conf-total { font-size: min(62cqh, 30cqw); }
+  /* Duas vencedoras: os números valem mais que a pedra em que fecharam. */
+  .conf-canhoto:not(.muitas) .conf-lista + p { display: none; }
+  .conf-quadro h2 { font-size: 13px; }
+  .conf-quadro .conf-total, .conf-quadro.cheio .conf-total { font-size: min(62cqh, 30cqw); }
   .conf-quadro:has(.conf-ver) { padding-bottom: 22px; }
   /* Sem espaço para a lista: o quadro inteiro vira o botão que a abre. */
   .conf-ver { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
