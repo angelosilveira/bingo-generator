@@ -73,7 +73,6 @@ export const marcarVendas = (id, numeros, vendida) =>
 const mudarOrdem = (id, mudancas) => setDoc(refSorteio(id), { ordem: mudancas }, { merge: true })
 export const marcarPedra = (id, pedra, posicao) => mudarOrdem(id, { [pedra]: posicao })
 export const desmarcarPedra = (id, pedra) => mudarOrdem(id, { [pedra]: deleteField() })
-export const trocarPedra = (id, errada, certa, posicao) => mudarOrdem(id, { [errada]: deleteField(), [certa]: posicao })
 /** Zerar guarda o sorteio que havia, para poder desfazer. */
 export const zerarSorteio = (id, ordem) => setDoc(refSorteio(id), { ordem: {}, anterior: ordem })
 export const restaurarSorteio = (id, anterior) => setDoc(refSorteio(id), { ordem: anterior })

@@ -120,7 +120,7 @@ cd frontend && npm run dev
 | Internet caiu | Continue marcando. Fica salvo no aparelho e sobe sozinho quando a conexão volta. |
 | Faltou luz ou o computador reiniciou | Abra a página de novo, mesmo sem internet. Ela volta no mesmo bingo e mostra as últimas pedras para conferir com o globo. |
 | O computador quebrou | Entre com a mesma conta em outro aparelho com internet e continue. |
-| Marcou a pedra errada | Toque nela e escolha **Trocar por outra pedra**: a certa entra na mesma posição do sorteio. |
+| Marcou a pedra errada | Toque nela, confirme que quer desmarcar e marque a certa. Se desmarcou sem querer, marcar de novo a devolve à mesma posição. |
 | Zerou sem querer | **Desfazer o zerar** devolve todas as pedras. |
 
 Para funcionar sem internet, o aparelho precisa ter aberto a conferência daquele bingo uma vez com internet.
