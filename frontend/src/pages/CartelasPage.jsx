@@ -64,7 +64,7 @@ export default function CartelasPage() {
             <h1 className="text-2xl font-black text-gray-800">Cartelas vendidas</h1>
             <p className="text-sm text-gray-500 mt-0.5">{bingo.premio}. Só as vendidas entram na conferência.</p>
           </div>
-          <Link to={`/?bingo=${id}`}
+          <Link to={`/?bingo=${id}`} target="_blank" rel="noopener"
             className="flex items-center gap-2 bg-[#0D1F3C] hover:bg-[#162E58] text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors">
             <MonitorPlay size={16} /> Abrir conferência
           </Link>

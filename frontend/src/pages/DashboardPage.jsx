@@ -134,7 +134,7 @@ export default function DashboardPage() {
                     className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
                     <Ticket size={15} /> Cartelas
                   </Link>
-                  <Link to={`/?bingo=${b.id}`}
+                  <Link to={`/?bingo=${b.id}`} target="_blank" rel="noopener"
                     className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
                     <MonitorPlay size={15} /> Conferir
                   </Link>
