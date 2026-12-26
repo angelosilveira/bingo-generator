@@ -304,7 +304,7 @@ function Resultado({ apuracao, aviso, semInternet, offline }) {
 /** Linha do rodapé que diz se dá para levar este aparelho a um lugar sem internet. */
 function ProntoOffline({ offline, totalCartelas, linkCartelas }) {
   const [aberto, setAberto] = useState(false)
-  const { app, dados, numeros, pronto, servidoAqui } = offline
+  const { app, dados, numeros, pronto, desenvolvimento } = offline
   // Logo ao abrir, a verificação ainda está correndo: não alarma à toa.
   const falta = useDurou(!pronto, 4000)
 
@@ -315,11 +315,12 @@ function ProntoOffline({ offline, totalCartelas, linkCartelas }) {
   }
   const itens = [
     [app, 'O sistema abre sem internet',
-      servidoAqui ? 'Ele roda neste computador. Deixe a janela do front-end aberta.' : null,
-      'Recarregue a página com internet e espere alguns segundos.'],
-    [dados, 'Vendas e sorteio deste bingo guardados aqui', null,
+      desenvolvimento
+        ? 'Este endereço é o de desenvolvimento e não abre sem internet. No bingo, use o site publicado ou o comando npm run evento.'
+        : 'Recarregue a página com internet e espere alguns segundos.'],
+    [dados, 'Vendas e sorteio deste bingo guardados aqui',
       'Mantenha esta página aberta com internet. Não use aba anônima.'],
-    [numeros, totalCartelas ? `Números das ${totalCartelas} cartelas guardados aqui` : 'Números das cartelas guardados aqui', null,
+    [numeros, totalCartelas ? `Números das ${totalCartelas} cartelas guardados aqui` : 'Números das cartelas guardados aqui',
       <>{totalCartelas ? 'Há cartelas sem os números do papel.' : 'Este bingo ainda não tem cartelas.'} <Link to={linkCartelas}>Abrir Cartelas</Link></>],
   ]
 
@@ -331,10 +332,10 @@ function ProntoOffline({ offline, totalCartelas, linkCartelas }) {
       {aberto && (
         <Dialogo titulo={pronto ? 'Pronto para usar sem internet' : 'Falta preparar este aparelho'} onFechar={() => setAberto(false)}>
           <ul className="conf-checagem">
-            {itens.map(([ok, texto, detalhe, comoResolver]) => (
+            {itens.map(([ok, texto, comoResolver]) => (
               <li key={texto} className={ok ? 'ok' : ''}>
                 <b aria-hidden="true">{ok ? '✓' : '✗'}</b>
-                <span><strong>{texto}</strong>{(ok ? detalhe : comoResolver) && <small>{ok ? detalhe : comoResolver}</small>}</span>
+                <span><strong>{texto}</strong>{!ok && <small>{comoResolver}</small>}</span>
               </li>
             ))}
           </ul>

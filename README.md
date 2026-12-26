@@ -125,6 +125,8 @@ cd frontend && npm run dev
 
 Para funcionar sem internet, prepare o aparelho antes, com internet: abra a conferência do bingo e espere aparecer **Pronto para usar sem internet** no rodapé. Tocar no aviso mostra o que falta.
 
+Use o site publicado ou, no próprio computador, `npm run evento` em `frontend/` (abre em `http://localhost:4173`). O `npm run dev` é só para desenvolvimento e não abre sem internet.
+
 ### Cartelas de um bingo
 
 Um bingo pode juntar cartelas de várias origens: geradas em levas (1–500, depois 501–1000), importadas de um PDF impresso ou vinculadas de outro bingo. O número da cartela não pode se repetir com números diferentes. As vendas são separadas por bingo.

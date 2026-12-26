@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 
-// Em desenvolvimento não há service worker: quem entrega a página é este computador.
-const SERVIDO_AQUI = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+// O modo de desenvolvimento não guarda a página no navegador: sem o servidor, ela não abre.
+const DESENVOLVIMENTO = import.meta.env.DEV
 
 /** O service worker só fica ativo depois de guardar o app inteiro; confere se a página está lá. */
 async function appGuardado() {
-  if (SERVIDO_AQUI) return true
-  if (!('serviceWorker' in navigator)) return false
+  if (DESENVOLVIMENTO || !('serviceWorker' in navigator)) return false
   await navigator.serviceWorker.ready
   return !!await caches.match('/index.html', { ignoreSearch: true })
 }
@@ -44,5 +43,5 @@ export function useProntoOffline({ sincronizado, totalCartelas, semNumeros }) {
     dados: sincronizado && disco,
     numeros: totalCartelas > 0 && semNumeros === 0,
   }
-  return { ...itens, pronto: Object.values(itens).every(Boolean), servidoAqui: SERVIDO_AQUI }
+  return { ...itens, pronto: Object.values(itens).every(Boolean), desenvolvimento: DESENVOLVIMENTO }
 }
