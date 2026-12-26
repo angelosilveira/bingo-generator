@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { useAuth } from '../contexts/AuthContext'
 import { mensagemDeErro, useConferencia, useDurou } from '../hooks/useConferencia'
+import { useLetraQueCabe } from '../hooks/useLetraQueCabe'
 import { useQuantosCabem } from '../hooks/useQuantosCabem'
 import { useTelaAcesa } from '../hooks/useTelaAcesa'
 import {
@@ -270,14 +271,15 @@ function Resultado({ apuracao, aviso, semInternet }) {
     <aside className="conf-resultado" aria-label="Situação das cartelas vendidas">
       <Quadro titulo="Por 2 números" cartelas={porDuas} ativo={!!apuracao} />
       <Quadro titulo="Por 1 número" cartelas={porUma} ativo={!!apuracao} />
-      <section className={`conf-quadro conf-canhoto ${venceu ? 'venceu' : ''}`} aria-live="assertive">
+      <section className={`conf-quadro conf-canhoto ${venceu ? 'venceu' : ''} ${vencedoras.length > 4 ? 'muitas' : ''}`} aria-live="assertive">
         <h2>{vencedoras.length > 1 ? `${vencedoras.length} vencedoras` : 'Vencedora'}</h2>
         {venceu ? (
           <>
             {vencedoras.length === 1
               ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
               : <ListaCartelas cartelas={vencedoras} />}
-            <p>Fechou na {bolaDaVitoria}ª pedra</p>
+            <p>{vencedoras.length > 1 ? 'Fecharam' : 'Fechou'} na {bolaDaVitoria}ª pedra</p>
+            {vencedoras.length > 4 && <VerCartelas titulo="Vencedoras" cartelas={vencedoras} />}
           </>
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
@@ -293,23 +295,45 @@ function Resultado({ apuracao, aviso, semInternet }) {
 
 function Quadro({ titulo, cartelas, ativo }) {
   return (
-    <section className="conf-quadro">
+    // Com muitas cartelas, o total sobe para a linha do título e a lista usa a largura toda.
+    <section className={`conf-quadro ${cartelas.length > 12 ? 'cheio' : ''}`}>
       <h2>{titulo}</h2>
       <strong className="conf-total">{ativo && cartelas.length}</strong>
       <ListaCartelas cartelas={cartelas} />
+      <VerCartelas titulo={titulo} cartelas={cartelas} />
     </section>
   )
 }
 
-/** Mostra as cartelas que cabem; o resto vira "+12" em vez de sumir ou rolar. */
-function ListaCartelas({ cartelas }) {
-  const [ref, cabem] = useQuantosCabem(cartelas.length)
-  const mostrar = cartelas.length > cabem ? Math.max(0, cabem - 1) : cartelas.length
-  const resto = cartelas.length - mostrar
+/** No celular o quadro não comporta a lista: tocar nele abre todas. */
+function VerCartelas({ titulo, cartelas }) {
+  const [aberto, setAberto] = useState(false)
+  if (cartelas.length === 0) return null
   return (
-    <ul className="conf-lista" ref={ref}>
-      {cartelas.slice(0, mostrar).map(n => <li key={n}>{formatarCartela(n)}</li>)}
-      {resto > 0 && <li>+{resto}</li>}
-    </ul>
+    <>
+      <button type="button" className="conf-ver" onClick={() => setAberto(true)}>Ver cartelas</button>
+      {aberto && (
+        <Dialogo titulo={`${titulo}: ${cartelas.length}`} onFechar={() => setAberto(false)}>
+          <ul className="conf-todas">
+            {cartelas.map(n => <li key={n}>{formatarCartela(n)}</li>)}
+          </ul>
+          <div className="conf-acoes">
+            <button type="button" onClick={() => setAberto(false)}>Fechar</button>
+          </div>
+        </Dialogo>
+      )}
+    </>
+  )
+}
+
+/** Mostra todas as cartelas, com a letra ajustada ao espaço. Se nem assim couber, rola só a lista. */
+function ListaCartelas({ cartelas }) {
+  const [ref, letra] = useLetraQueCabe(cartelas.length)
+  return (
+    <div className="conf-lista" ref={ref}>
+      <ul style={{ fontSize: letra }}>
+        {cartelas.map(n => <li key={n}>{formatarCartela(n)}</li>)}
+      </ul>
+    </div>
   )
 }
