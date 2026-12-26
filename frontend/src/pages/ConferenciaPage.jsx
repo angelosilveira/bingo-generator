@@ -137,6 +137,10 @@ const nomeDaPedra = (n) => `${letraDe(n)}${n}`
 
 function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onTrocar, onZerar, onRestaurar, apuracao, aviso, semInternet }) {
   useTelaAcesa()
+  const premio = bingo?.premio?.trim() || 'Tabela de conferência'
+  // Nome longo vai em duas linhas; a folga cobre a quebra, que não cai bem no meio.
+  const premioLongo = premio.length > 22
+  const letrasPorLinha = premioLongo ? Math.ceil(premio.length / 2) + 5 : Math.max(6, premio.length)
   const [escolhida, setEscolhida] = useState(null) // pedra já marcada em que tocaram
   const [trocando, setTrocando] = useState(null) // pedra errada, à espera da certa
   // Abriu com sorteio em andamento: voltou de uma queda, ou é uma segunda tela.
@@ -162,7 +166,9 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onTrocar, onZ
     <main className="conf">
       <header className="conf-topo">
         <h1>BINGO</h1>
-        <p className="conf-premio">{bingo?.premio || 'Tabela de conferência'}</p>
+        <div className={`conf-premio ${premioLongo ? 'longo' : ''}`}>
+          <p style={{ '--letras': letrasPorLinha }}>{premio}</p>
+        </div>
         {vendidas !== undefined && (
           <p className="conf-placar conf-vendidas"><strong>{vendidas}</strong> {vendidas === 1 ? 'vendida' : 'vendidas'}</p>
         )}

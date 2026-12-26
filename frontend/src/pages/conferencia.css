@@ -43,20 +43,34 @@
   grid-area: topo;
   display: flex;
   align-items: center;
-  gap: clamp(10px, 2vw, 32px);
+  gap: clamp(10px, 1.8vw, 36px);
   min-width: 0;
-  font-size: clamp(12px, 2.1vmin, 22px);
+  font-size: clamp(13px, 2.6vmin, 30px);
 }
-.conf-topo h1 { font-size: 2em; font-stretch: 125%; }
-.conf-premio { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 1.15em; }
+.conf-topo h1 { font-size: 1.35em; font-stretch: 125%; }
+/* O prêmio é o maior texto do topo: encolhe conforme o nome para caber inteiro. */
+.conf-premio { flex: 1; min-width: 0; container-type: inline-size; }
+.conf-premio p {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: clamp(17px, 100cqw / (var(--letras) * .66), var(--maior, 8.5vmin));
+  font-weight: 900;
+  font-stretch: 112%;
+  line-height: 1.1;
+}
+.conf-premio.longo { --maior: 5.2vmin; }
 .conf-placar { white-space: nowrap; }
 .conf-vendidas { color: var(--vitoria); }
-.conf-placar strong { font-size: 1.5em; font-weight: 800; }
+.conf-placar strong { font-size: 1.6em; font-weight: 900; }
 .conf-topo nav { display: flex; gap: 8px; }
 .conf-topo nav :is(a, button) {
-  padding: .5em .9em;
+  padding: .55em .9em;
   border-radius: 8px;
   background: var(--azul-escuro);
+  font-size: .8em;
   font-weight: 700;
   text-decoration: none;
 }
@@ -65,8 +79,8 @@
 /* ── Últimos números ── */
 .conf-ultimos { grid-area: ultimos; container-type: size; display: flex; align-items: center; gap: clamp(10px, 2vw, 32px); min-width: 0; }
 .conf-ultimo { flex-shrink: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; }
-.conf-rotulo { font-size: max(11px, 13cqh); font-weight: 600; }
-.conf-ultimo b { display: flex; align-items: baseline; gap: .12em; font-size: min(76cqh, 24cqw); animation: conf-chegada .35s ease-out; }
+.conf-rotulo { font-size: max(13px, 16cqh); font-weight: 600; }
+.conf-ultimo b { display: flex; align-items: baseline; gap: .12em; font-size: min(73cqh, 24cqw); animation: conf-chegada .35s ease-out; }
 .conf-ultimo i { font-size: .5em; color: var(--vitoria); }
 .conf-vazio { font-size: clamp(16px, 26cqh, 40px); font-weight: 600; }
 .conf-anteriores { flex: 1; min-width: 0; height: 100%; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; gap: max(4px, 6cqh); font-size: max(15px, 25cqh); }
@@ -99,7 +113,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .conf .conf-numero:focus-visible { outline-offset: -3px; outline-color: var(--azul); }
-.conf-numero small { position: absolute; right: .35em; bottom: .3em; font-size: max(9px, .36em); font-weight: 700; font-stretch: 100%; color: #4A5470; }
+.conf-numero small { position: absolute; right: .3em; bottom: .12em; font-size: max(9px, .41em); line-height: 1; font-weight: 700; font-stretch: 100%; color: #4A5470; }
 .conf-numero[aria-pressed=true] { color: #fff; }
 /* Mancha do carimbo: quatro formas alternadas, para não parecer impressa. */
 .conf-numero[aria-pressed=true]::before {
@@ -139,21 +153,21 @@
   overflow: hidden;
 }
 /* contain: o título não pode alargar a coluna do total. */
-.conf-quadro h2 { grid-column: 1 / -1; contain: inline-size; font-size: clamp(11px, 13cqh, 24px); font-weight: 700; }
+.conf-quadro h2 { grid-column: 1 / -1; contain: inline-size; font-size: clamp(13px, 16cqh, 38px); font-weight: 800; line-height: 1.15; }
 .conf-total { align-self: center; font-size: min(62cqh, 30cqw); }
-.conf-lista { min-width: 0; height: 100%; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; gap: 5px; font-size: clamp(12px, min(12cqh, 7cqw), 26px); font-weight: 700; }
+.conf-lista { min-width: 0; height: 100%; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; gap: 5px; font-size: clamp(13px, min(14cqh, 8.5cqw), 36px); font-weight: 700; }
 .conf-lista li { width: 3.2em; padding: .2em 0; text-align: center; border-radius: 5px; background: var(--azul); }
 
 /* Canhoto: a vencedora é destacada do talão. */
 .conf-canhoto { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--papel); color: var(--azul); text-align: center; }
 .conf-canhoto::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 3px dashed var(--azul); }
-.conf-canhoto p { font-size: clamp(11px, 9cqh, 20px); font-weight: 600; }
+.conf-canhoto p { font-size: clamp(12px, min(11cqh, 7cqw), 32px); font-weight: 700; line-height: 1.2; }
 .conf-espera { align-self: center; }
 .conf-canhoto .conf-lista { justify-content: center; color: #fff; font-size: clamp(13px, min(22cqh, 12cqw), 60px); font-weight: 900; }
 .conf-vencedora { align-self: center; font-size: min(56cqh, 32cqw); }
 .conf-canhoto.venceu { background: var(--vitoria); color: var(--azul-escuro); }
 .conf-canhoto.venceu .conf-vencedora { animation: conf-chegada .5s ease-out; }
-.conf-rodape { font-size: clamp(11px, 1.9vmin, 18px); font-weight: 500; line-height: 1.3; }
+.conf-rodape { font-size: clamp(13px, 2.5vmin, 28px); font-weight: 600; line-height: 1.3; }
 
 .conf-offline { display: block; color: var(--vitoria); }
 
@@ -179,6 +193,8 @@
       "tabela"    minmax(0, 7fr)
       / minmax(0, 1fr);
   }
+  .conf-topo { flex-wrap: wrap; row-gap: 4px; justify-content: space-between; }
+  .conf-premio { order: -1; flex: 1 0 100%; }
   .conf-grade {
     --letra: min(8cqw, 3.4cqh);
     --mancha: min(17cqw, 5.9cqh);
@@ -190,10 +206,9 @@
   .conf-rodape { grid-column: 1 / -1; }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 640px) {
-  .conf-topo { gap: 10px; }
+  .conf-topo { column-gap: 10px; }
   .conf-vendidas { display: none; } /* sem espaço no topo: fica no rodapé dos quadros */
   .conf-rodape strong { font-size: 1.25em; }
-  .conf-topo h1 { font-size: 1.6em; }
   .conf-topo nav { gap: 6px; }
   .conf-topo nav :is(a, button) { padding: .5em .6em; }
   .conf-quadro:not(.conf-canhoto) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); text-align: center; }
@@ -201,7 +216,7 @@
 }
 
 @media (max-width: 380px) {
-  .conf-topo { gap: 7px; font-size: 10.5px; }
+  .conf-topo { column-gap: 7px; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

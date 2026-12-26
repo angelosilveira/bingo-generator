@@ -16,9 +16,12 @@ export function useQuantosCabem(total) {
       const item = el.firstElementChild
       if (!item) return
       const espaco = parseFloat(getComputedStyle(el).columnGap) || 0
-      const porEixo = (area, tamanho) => Math.floor((area + espaco + 0.5) / (tamanho + espaco))
+      // Medidas fracionadas: arredondar os itens faz caber um a mais do que a linha aguenta.
+      const caixa = el.getBoundingClientRect()
+      const unidade = item.getBoundingClientRect()
+      const porEixo = (area, tamanho) => Math.floor((area + espaco + 0.01) / (tamanho + espaco))
       setCabem(Math.max(1,
-        porEixo(el.clientWidth, item.offsetWidth) * Math.max(1, porEixo(el.clientHeight, item.offsetHeight))))
+        porEixo(caixa.width, unidade.width) * Math.max(1, porEixo(caixa.height, unidade.height))))
     }
     medir()
     const observador = new ResizeObserver(medir)
