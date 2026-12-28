@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { confirmarReimpressao, excluirBingo, listarBingos, resumirBingo } from '../services/cartelas'
-import { baixarPdf } from '../services/pdf'
+import { mensagemDeErro } from '../hooks/useConferencia'
+import { gerarCartelas } from '../services/geracao'
 import { faixasDe, formatarFaixas, numerosDoBingo } from '../utils/conferencia'
 import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil, MonitorPlay, Users } from 'lucide-react'
 import { displayCurrency } from '../utils/currency'
@@ -26,8 +27,8 @@ export default function DashboardPage() {
           // Sem os detalhes, vale a contagem do próprio bingo.
           setResumos(r => ({ ...r, [b.id]: { numeros: numerosDoBingo({ ...b, numerosSalvos: false }, new Map()), vendidas: null } }))
         }))
-    } catch {
-      toast.error('Erro ao carregar bingos.')
+    } catch (err) {
+      toast.error(mensagemDeErro(err), { duration: 15000 })
     } finally {
       setLoading(false)
     }
@@ -40,19 +41,20 @@ export default function DashboardPage() {
     if (!await confirmarReimpressao(bingo, faixas[0].inicio, faixas.at(-1).fim)) return
     toast.loading('Gerando PDF…', { id: 'pdf' })
     try {
-      await baixarPdf(bingo.id, bingo, faixas, ({ done, total, current }) =>
-        toast.loading(current ? `Gerando cartelas ${current} (lote ${done + 1} de ${total})…` : 'Montando o PDF…', { id: 'pdf' }))
-      toast.success('Download concluído!', { id: 'pdf' })
-    } catch {
-      toast.error('Erro ao baixar PDF.', { id: 'pdf' })
+      await gerarCartelas(bingo, faixas, etapa => toast.loading(etapa, { id: 'pdf' }))
+      toast.success('Na janela de impressão, escolha “Salvar como PDF” ou a impressora.', { id: 'pdf', duration: 8000 })
+    } catch (err) {
+      console.error(err)
+      toast.error(err.code ? mensagemDeErro(err) : 'Não foi possível montar o PDF.', { id: 'pdf', duration: 8000 })
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (bingo) => {
+    const { id } = bingo
     if (!confirm('Deletar este bingo? Esta ação não pode ser desfeita.')) return
     setDeletingId(id)
     try {
-      await excluirBingo(id)
+      await excluirBingo(bingo)
       setBingos(prev => prev.filter(b => b.id !== id))
       toast.success('Bingo deletado.')
     } catch {
@@ -148,7 +150,7 @@ export default function DashboardPage() {
                     title="Editar ou gerar mais cartelas">
                     <Pencil size={16} />
                   </button>
-                  <button onClick={() => handleDelete(b.id)} disabled={deletingId === b.id}
+                  <button onClick={() => handleDelete(b)} disabled={deletingId === b.id}
                     className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40"
                     title="Deletar">
                     <Trash2 size={16} />

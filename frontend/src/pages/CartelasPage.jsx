@@ -4,7 +4,7 @@ import { FileUp, Layers, Loader2, MonitorPlay, Plus, Users } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 import { mensagemDeErro, useConferencia, useDurou } from '../hooks/useConferencia'
-import { buscarBingo, buscarCartelas, buscarCompradores, listarBingos, marcarVendas, salvarCartelas, vincularCartelas } from '../services/cartelas'
+import { buscarBingo, buscarCartelas, desmarcarVendidas, listarBingos, marcarVendidas, salvarCartelas, vincularCartelas } from '../services/cartelas'
 import { faixasDe, formatarCartela, formatarFaixas, lerFaixas, numerosDoBingo } from '../utils/conferencia'
 import { lerCartelasDoPdf } from '../utils/importarPdf'
 
@@ -24,7 +24,7 @@ export default function CartelasPage() {
   const { id } = useParams()
   const [bingo, setBingo] = useState(undefined)
   const [erroBingo, setErroBingo] = useState(null)
-  const { cartelas, vendidas, vendasSalvas, sorteados, carregando, erro } = useConferencia(id)
+  const { cartelas, vendidas, compradores, vendasSalvas, sorteados, carregando, erro } = useConferencia(id)
   const semInternet = useDurou(vendasSalvas === false, 2500)
   const avisouSorteio = useRef(false)
   const [filtro, setFiltro] = useState('todas')
@@ -48,24 +48,21 @@ export default function CartelasPage() {
 
   /** Não espera o servidor: sem internet a marcação fica neste aparelho e sobe depois. */
   /** Desmarcar apaga também o cadastro do comprador: pergunta antes. */
-  const confirmarDesfazer = async (numeros) => {
-    let compradores
-    try { compradores = await buscarCompradores(id, numeros.filter(n => vendidas.has(n))) } catch {
-      return window.confirm('Não consegui verificar se há comprador registrado. Se houver, o cadastro dele será apagado. Continuar?')
-    }
-    if (compradores.length === 0) return true
-    return window.confirm(compradores.length === 1
-      ? `A cartela ${compradores[0].numero} foi vendida para ${compradores[0].nome}. Desfazer a venda e apagar o cadastro?`
-      : `${compradores.length} destas cartelas têm comprador registrado. Desfazer as vendas e apagar os cadastros?`)
-  }
+  const confirmarDesfazer = (comComprador) => comComprador.length === 0 || window.confirm(comComprador.length === 1
+    ? `A cartela ${comComprador[0]} foi vendida para ${compradores.get(comComprador[0]).nome}. Desfazer a venda e apagar o cadastro?`
+    : `${comComprador.length} destas cartelas têm comprador registrado. Desfazer as vendas e apagar os cadastros?`)
   const podeMudarVendas = () => {
     if (sorteados.length === 0 || avisouSorteio.current) return true
     avisouSorteio.current = window.confirm(`O sorteio deste bingo já começou (${plural(sorteados.length, 'pedra', 'pedras')}). Mudar as vendidas agora muda quem está concorrendo. Continuar?`)
     return avisouSorteio.current
   }
-  const marcar = async (numeros, vendida) => {
-    if (!podeMudarVendas() || (!vendida && !await confirmarDesfazer(numeros))) return false
-    marcarVendas(id, numeros, vendida).catch(err => toast.error(mensagemDeErro(err)))
+  const marcar = (numeros, vendida) => {
+    const comComprador = numeros.filter(n => compradores.has(n))
+    if (!podeMudarVendas() || (!vendida && !confirmarDesfazer(comComprador))) return false
+    const semComprador = numeros.filter(n => !compradores.has(n))
+    if (vendida && semComprador.length === 0) return true
+    const gravar = vendida ? marcarVendidas(id, semComprador) : desmarcarVendidas(id, numeros, comComprador)
+    gravar.catch(err => toast.error(mensagemDeErro(err)))
     return true
   }
 
@@ -151,11 +148,11 @@ function MarcarFaixa({ todas, onMarcar }) {
   const [texto, setTexto] = useState('')
   const [erro, setErro] = useState(null)
 
-  const aplicar = async (vendida) => {
+  const aplicar = (vendida) => {
     let numeros
     try { numeros = lerCartelas(texto, todas) } catch (err) { setErro(err.message); return }
     setErro(null)
-    if (!await onMarcar(numeros, vendida)) return
+    if (!onMarcar(numeros, vendida)) return
     toast.success(vendida
       ? plural(numeros.length, 'cartela marcada como vendida', 'cartelas marcadas como vendidas')
       : plural(numeros.length, 'cartela marcada como não vendida', 'cartelas marcadas como não vendidas'))

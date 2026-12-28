@@ -1,13 +1,15 @@
 import {
-  arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, limit, onSnapshot,
-  orderBy, query, setDoc, updateDoc, writeBatch,
+  arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getCountFromServer, getDoc, getDocs, limit,
+  onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, ultimaCartela } from '../utils/conferencia'
+import { gerarCartela } from '../utils/bingoGenerator'
+import { templateCompleto } from '../utils/cartelaHtml'
+import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, numerosParaRows, rowsParaNumeros, ultimaCartela } from '../utils/conferencia'
 
 // bingos/{id}/cartelas/{bloco}      { inicio, cartelas: { [numero]: number[24] } }
-// bingos/{id}/conferencia/vendas    { vendidas: number[] }
-// bingos/{id}/vendas/{bloco}        { vendas: { [numero]: comprador } }  gravado pelo back-end
+// bingos/{id}/vendas/{numero}       venda com comprador, ver services/vendas.js
+// bingos/{id}/conferencia/vendas    { vendidas: number[] }  marcadas à mão, sem comprador
 // bingos/{id}/conferencia/sorteio   { ordem: { [pedra]: posição }, anterior? }
 //
 // Sem internet, o Firestore aplica a escrita aqui na hora e envia quando a conexão
@@ -15,9 +17,15 @@ import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, ultimaCartela } from 
 const refBingo = (id) => doc(db, 'bingos', id)
 const refBlocos = (id) => collection(db, 'bingos', id, 'cartelas')
 const refVendas = (id) => doc(db, 'bingos', id, 'conferencia', 'vendas')
+const refCompradores = (id) => collection(db, 'bingos', id, 'vendas')
+const refTemplate = doc(db, 'config', 'template')
 const refSorteio = (id) => doc(db, 'bingos', id, 'conferencia', 'sorteio')
 
 const comId = (snap) => ({ id: snap.id, ...snap.data() })
+
+export function juntarCompradores(snap) {
+  return new Map(snap.docs.map(d => d.data()).filter(v => v.numero).map(v => [v.numero, v]))
+}
 
 function juntarBlocos(snap) {
   const cartelas = new Map()
@@ -55,10 +63,12 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
   const salvo = ({ metadata }) => !metadata.fromCache && !metadata.hasPendingWrites
   const encerrar = [
     onSnapshot(refBlocos(id), comEstado, s => aoMudar({ cartelas: juntarBlocos(s), cartelasSalvas: salvo(s) }), aoFalhar),
+    onSnapshot(refCompradores(id), comEstado,
+      s => aoMudar({ compradores: juntarCompradores(s), compradoresSalvos: salvo(s) }), aoFalhar),
     onSnapshot(refVendas(id), comEstado,
       s => aoMudar({
-        vendidas: new Set(s.data()?.vendidas),
-        vendasSalvas: salvo(s),
+        marcadas: s.data()?.vendidas || [],
+        marcadasSalvas: salvo(s),
       }), aoFalhar),
     onSnapshot(refSorteio(id), comEstado, s => aoMudar({
       ordem: s.data()?.ordem || {},
@@ -71,32 +81,26 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
   return () => encerrar.forEach(f => f())
 }
 
-const refCompradores = (id, bloco) => doc(db, 'bingos', id, 'vendas', String(bloco))
-
-function porBloco(numeros) {
-  const blocos = new Map()
-  for (const n of numeros) blocos.set(blocoDe(n), [...(blocos.get(blocoDe(n)) || []), n])
-  return blocos
-}
-
-/** Marcar não pede comprador; desmarcar apaga o cadastro dele, se houver. */
-export function marcarVendas(id, numeros, vendida) {
-  const lote = writeBatch(db)
-  lote.set(refVendas(id), { vendidas: vendida ? arrayUnion(...numeros) : arrayRemove(...numeros) }, { merge: true })
-  if (!vendida) {
-    for (const [bloco, doBloco] of porBloco(numeros))
-      lote.set(refCompradores(id, bloco), { vendas: Object.fromEntries(doBloco.map(n => [n, deleteField()])) }, { merge: true })
+/** O Firestore aceita até 500 operações por lote. */
+async function emLotes(itens, aplicar) {
+  const envios = []
+  for (let i = 0; i < itens.length; i += 400) {
+    const lote = writeBatch(db)
+    itens.slice(i, i + 400).forEach(item => aplicar(lote, item))
+    envios.push(lote.commit())
   }
-  return lote.commit()
+  await Promise.all(envios)
 }
 
-export async function buscarCompradores(id, numeros) {
-  const achados = await Promise.all([...porBloco(numeros)].map(async ([bloco, doBloco]) => {
-    const vendas = (await getDoc(refCompradores(id, bloco))).data()?.vendas || {}
-    return doBloco.filter(n => vendas[n]).map(n => ({ numero: n, nome: vendas[n].nome }))
-  }))
-  return achados.flat()
-}
+/** Marca como vendidas sem dizer de quem são. */
+export const marcarVendidas = (id, numeros) =>
+  setDoc(refVendas(id), { vendidas: arrayUnion(...numeros) }, { merge: true })
+
+/** `comComprador`: as que têm cadastro, que é apagado junto. */
+export const desmarcarVendidas = (id, numeros, comComprador) => Promise.all([
+  setDoc(refVendas(id), { vendidas: arrayRemove(...numeros) }, { merge: true }),
+  emLotes(comComprador, (lote, n) => lote.delete(doc(refCompradores(id), String(n)))),
+])
 
 const mudarOrdem = (id, mudancas) => setDoc(refSorteio(id), { ordem: mudancas }, { merge: true })
 export const marcarPedra = (id, pedra, posicao) => mudarOrdem(id, { [pedra]: posicao })
@@ -119,8 +123,7 @@ export async function salvarCartelas(bingo, cartelas) {
     lote.set(doc(refBlocos(bingo.id), String(b)), { inicio: b * TAMANHO_BLOCO + 1, cartelas: doBloco }, { merge: true })
   await lote.commit()
 
-  const anterior = ultimaCartela(bingo)
-  const mudancas = { totalCartelas: Math.max(anterior, ...cartelas.keys()), ...(anterior === 0 && { numerosSalvos: true }) }
+  const mudancas = totaisCom(bingo, Math.max(...cartelas.keys()))
   await updateDoc(refBingo(bingo.id), mudancas)
   return mudancas
 }
@@ -167,18 +170,65 @@ export async function confirmarReimpressao(bingo, inicio, fim) {
 
 /** O que a lista de bingos mostra de cada um. */
 export async function resumirBingo(id) {
-  const [cartelas, vendas] = await Promise.all([buscarCartelas(id), getDoc(refVendas(id))])
-  return { cartelas, vendidas: vendas.data()?.vendidas?.length || 0 }
+  const [cartelas, marcadas, compradores] = await Promise.all([
+    buscarCartelas(id), getDoc(refVendas(id)), getCountFromServer(refCompradores(id)),
+  ])
+  return { cartelas, vendidas: (marcadas.data()?.vendidas?.length || 0) + compradores.data().count }
 }
 
+/**
+ * Devolve as cartelas de `inicio` a `fim`, sorteando só as que ainda não existem.
+ *
+ * Uma cartela já salva NUNCA é sorteada de novo: ela pode estar impressa e vendida,
+ * e a conferência depende de o número salvo ser igual ao do papel.
+ */
+export async function criarCartelas(id, inicio, fim) {
+  exigirInternet()
+  const blocos = Array.from({ length: blocoDe(fim) - blocoDe(inicio) + 1 }, (_, i) => blocoDe(inicio) + i)
+  return runTransaction(db, async (tx) => {
+    const bingo = (await tx.get(refBingo(id))).data()
+    const lidos = await Promise.all(blocos.map(b => tx.get(doc(refBlocos(id), String(b)))))
+    const salvas = new Map(blocos.map((b, i) => [b, { ...lidos[i].data()?.cartelas }]))
+    const alterados = new Set()
+
+    const cartelas = Array.from({ length: fim - inicio + 1 }, (_, i) => {
+      const numero = inicio + i
+      const doBloco = salvas.get(blocoDe(numero))
+      if (!doBloco[numero]) {
+        doBloco[numero] = rowsParaNumeros(gerarCartela())
+        alterados.add(blocoDe(numero))
+      }
+      return { numero, rows: numerosParaRows(doBloco[numero]) }
+    })
+
+    for (const b of alterados) tx.set(doc(refBlocos(id), String(b)), { inicio: b * TAMANHO_BLOCO + 1, cartelas: salvas.get(b) })
+    tx.update(refBingo(id), { status: 'done', ...totaisCom(bingo, fim) })
+    return cartelas
+  })
+}
+
+/**
+ * Reimprimir uma faixa antiga não diminui o total. `numerosSalvos` diz que nada foi
+ * impresso antes de o sistema guardar os números: a lista de cartelas está completa.
+ */
+function totaisCom(bingo, ultima) {
+  const anterior = ultimaCartela(bingo)
+  return { totalCartelas: Math.max(anterior, ultima), ...(anterior === 0 && { numerosSalvos: true }) }
+}
+
+/** Template salvo pelo organizador, ou null para usar o modelo do sistema. */
+export async function buscarTemplate() {
+  const html = (await getDoc(refTemplate)).data()?.html
+  return templateCompleto(html) ? html : null
+}
+export const salvarTemplate = (html) => setDoc(refTemplate, { html, updatedAt: new Date() })
+export const apagarTemplate = () => deleteDoc(refTemplate)
+
 /** Apagar o bingo no Firestore não apaga as subcoleções; isto apaga. */
-export async function excluirBingo(id) {
-  const [blocos, compradores] = await Promise.all([getDocs(refBlocos(id)), getDocs(collection(db, 'bingos', id, 'vendas'))])
-  const lote = writeBatch(db)
-  blocos.forEach(b => lote.delete(b.ref))
-  compradores.forEach(b => lote.delete(b.ref))
-  lote.delete(refVendas(id))
-  lote.delete(refSorteio(id))
-  lote.delete(refBingo(id))
-  await lote.commit()
+export async function excluirBingo({ id, vendedor }) {
+  const [blocos, compradores] = await Promise.all([getDocs(refBlocos(id)), getDocs(refCompradores(id))])
+  const refs = [...blocos.docs, ...compradores.docs].map(d => d.ref)
+  if (vendedor) refs.push(doc(db, 'vendedores', vendedor.codigo))
+  await emLotes([...refs, refVendas(id), refSorteio(id)], (lote, ref) => lote.delete(ref))
+  await deleteDoc(refBingo(id))
 }

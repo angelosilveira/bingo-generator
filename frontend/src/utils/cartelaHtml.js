@@ -1,31 +1,46 @@
-import { fmtValor } from '../utils/format.js'
+import { displayCurrency } from './currency.js'
 
-export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, premioImagens, data, horario, local, valorCartela, contato }) {
-  const numFormatado = String(numero).padStart(4, '0')
-  const dataFormatada = data
-    ? new Date(data + 'T12:00:00').toLocaleDateString('pt-BR')
-    : '__/__/____'
-  const valorFormatado = fmtValor(valorCartela)
+const escapar = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
-  const gridHTML = rows.flat().map(cell =>
-    cell.free
-      ? `<div class="cell free"><i class="fa-solid fa-star"></i><span>LIVRE</span></div>`
-      : `<div class="cell">${cell.value}</div>`
-  ).join('')
+/** Sem o número e a tabela não há cartela; os outros campos são escolha do organizador. */
+export const templateCompleto = (html) => !!html && ['{{NUMERO}}', '{{TABELA}}'].every(v => html.includes(v))
 
-  const imgs = Array.from({ length: 3 }, (_, i) => {
-    const src = (premioImagens && premioImagens[i]) || (i === 0 ? premioImageBase64 : null)
-    return src
-      ? `<img src="${src}" alt="Premio ${i + 1}" class="prize-img" />`
-      : `<div class="prize-img img-placeholder"><i class="fa-solid fa-image"></i></div>`
-  })
+function prepararDados({ numero, rows, bingo }) {
+  const fotos = bingo.premioImagens?.length ? bingo.premioImagens : [bingo.premioImageBase64]
+  return {
+    numero: String(numero).padStart(4, '0'),
+    premio: escapar(bingo.premio),
+    contato: escapar(bingo.contato),
+    local: escapar(bingo.local),
+    horario: escapar(bingo.horario),
+    valor: escapar(displayCurrency(bingo.valorCartela)),
+    data: bingo.data ? new Date(`${bingo.data}T12:00:00`).toLocaleDateString('pt-BR') : '__/__/____',
+    fotos: [0, 1, 2].map(i => fotos[i]
+      ? `<img src="${escapar(fotos[i])}" alt="Premio ${i + 1}" class="prize-img" />`
+      : '<div class="prize-img img-placeholder"><i class="fa-solid fa-image"></i></div>').join(''),
+    tabela: rows.flat().map(c => c.free
+      ? '<div class="cell free"><i class="fa-solid fa-star"></i><span>LIVRE</span></div>'
+      : `<div class="cell">${c.value}</div>`).join(''),
+  }
+}
 
-  return `<!DOCTYPE html>
+/** HTML de uma cartela: no template salvo pelo organizador ou, sem ele, no modelo do sistema. */
+export function montarCartela({ numero, rows, bingo, template }) {
+  const d = prepararDados({ numero, rows, bingo })
+  if (!template) return modelo(d)
+  const valores = {
+    NUMERO: d.numero, PREMIO: d.premio || 'A DEFINIR', DATA: d.data, HORARIO: d.horario || '--:--', LOCAL: d.local,
+    VALOR: d.valor, CONTATO: d.contato || '—', IMAGEM_PREMIO: d.fotos, TABELA: d.tabela,
+  }
+  return template.replace(/{{([A-Z_]+)}}/g, (inteiro, nome) => valores[nome] ?? inteiro)
+}
+
+const modelo = (d) => `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8"/>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"/>
-<style>${BASE_CSS}</style>
+<style>${CSS}</style>
 </head>
 <body>
 <div class="ticket">
@@ -34,17 +49,17 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
   <header class="header-top">
     <div class="header-brand">
       <h1>BINGO</h1>
-      <span class="premio-name">${premio || 'A DEFINIR'}</span>
+      <span class="premio-name">${d.premio || 'A DEFINIR'}</span>
     </div>
     <div class="header-right">
       <div class="header-info-block">
         <span class="info-micro">CONTATO</span>
-        <div class="info-val"><i class="fa-solid fa-phone"></i> ${contato || '—'}</div>
+        <div class="info-val"><i class="fa-solid fa-phone"></i> ${d.contato || '—'}</div>
       </div>
       <div class="sep-v"></div>
       <div class="header-info-block">
         <span class="info-micro">CARTELA Nº</span>
-        <div class="info-val num-val"><i class="fa-solid fa-ticket"></i> ${numFormatado}</div>
+        <div class="info-val num-val"><i class="fa-solid fa-ticket"></i> ${d.numero}</div>
       </div>
     </div>
   </header>
@@ -53,19 +68,19 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
   <div class="header-bar">
     <div class="bar-item bar-local">
       <i class="fa-solid fa-location-dot"></i>
-      <div><small>LOCAL</small><strong>${local || '—'}</strong></div>
+      <div><small>LOCAL</small><strong>${d.local || '—'}</strong></div>
     </div>
     <div class="bar-item">
       <i class="fa-solid fa-calendar"></i>
-      <div><small>DATA</small><strong>${dataFormatada}</strong></div>
+      <div><small>DATA</small><strong>${d.data}</strong></div>
     </div>
     <div class="bar-item">
       <i class="fa-solid fa-clock"></i>
-      <div><small>HORÁRIO</small><strong>${horario || '--:--'}</strong></div>
+      <div><small>HORÁRIO</small><strong>${d.horario || '--:--'}</strong></div>
     </div>
     <div class="bar-item bar-valor">
       <i class="fa-solid fa-tag"></i>
-      <div><small>VALOR DA CARTELA</small><strong class="valor-text">${valorFormatado || 'R$ —'}</strong></div>
+      <div><small>VALOR DA CARTELA</small><strong class="valor-text">${d.valor || 'R$ —'}</strong></div>
     </div>
   </div>
 
@@ -73,9 +88,7 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
   <section class="body-section">
 
     <div class="prize-col">
-      ${imgs[0]}
-      ${imgs[1]}
-      ${imgs[2]}
+      ${d.fotos}
     </div>
 
     <div class="bingo-col">
@@ -83,7 +96,7 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
         <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
       </div>
       <div class="bingo-grid">
-        ${gridHTML}
+        ${d.tabela}
       </div>
     </div>
 
@@ -96,7 +109,7 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
 
       <div class="stub-num">
         <small>Nº DA CARTELA</small>
-        <strong>${numFormatado}</strong>
+        <strong>${d.numero}</strong>
       </div>
 
       <div class="stub-fields">
@@ -123,9 +136,8 @@ export function gerarHTMLCartela({ numero, rows, premio, premioImageBase64, prem
 </div>
 </body>
 </html>`
-}
 
-export const BASE_CSS = `
+const CSS = `
 :root {
   --blue:    #0D47C8;
   --blue2:   #1563e0;
@@ -453,3 +465,9 @@ body { padding:14px; }
   flex-shrink:0;
 }
 `
+
+/** O modelo do sistema com os campos no lugar dos dados: ponto de partida do editor. */
+export const TEMPLATE_PADRAO = modelo({
+  numero: '{{NUMERO}}', premio: '{{PREMIO}}', contato: '{{CONTATO}}', local: '{{LOCAL}}', data: '{{DATA}}',
+  horario: '{{HORARIO}}', valor: '{{VALOR}}', fotos: '{{IMAGEM_PREMIO}}', tabela: '{{TABELA}}',
+})

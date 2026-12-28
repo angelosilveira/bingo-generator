@@ -6,7 +6,7 @@ import { Loader2, ImagePlus, X, Save, CheckCircle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 import BingoCardPreview from '../components/BingoCardPreview'
-import { baixarPdf } from '../services/pdf'
+import { gerarCartelas } from '../services/geracao'
 import { formatCurrency } from '../utils/currency'
 
 function resizeImage(file, maxSize = 800) {
@@ -56,7 +56,7 @@ export default function NewBingoPage() {
   const [submitting, setSubmitting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savedId, setSavedId] = useState(null)
-  const [progress, setProgress] = useState(null)
+  const [progress, setProgress] = useState(null) // etapa em andamento
   const [origem, setOrigem] = useState('novas') // novas | existentes
   const [imagePreviews, setImagePreviews] = useState([null,null,null])
   const [form, setForm] = useState({ premio:'', contato:'', data:'', horario:'', local:'', valorCartela:'', quantidadeCartelas:100 })
@@ -113,9 +113,8 @@ export default function NewBingoPage() {
       const bingoId = await salvarBingo('processing')
       const total = Number(form.quantidadeCartelas)
       const premioImagens = imagePreviews.filter(Boolean)
-      await baixarPdf(bingoId, { ...form, premioImagens, premioImageBase64: premioImagens[0] || null },
-        [{ inicio: 1, fim: total }], setProgress)
-      toast.success(`${total} cartelas geradas!`)
+      await gerarCartelas({ ...form, id: bingoId, premioImagens }, [{ inicio: 1, fim: total }], setProgress)
+      toast.success(`${total} cartelas geradas! Na janela de impressão, escolha “Salvar como PDF”.`, { duration: 8000 })
       navigate('/admin')
     } catch(err) { toast.error(err.message||'Erro.') }
     finally { setSubmitting(false); setProgress(null) }
@@ -216,28 +215,10 @@ export default function NewBingoPage() {
                 <button type="submit" disabled={submitting || saving}
                   className="flex-1 flex items-center justify-center gap-2 bg-[#0D1F3C] hover:bg-[#162E58] text-white font-bold py-3.5 rounded-xl transition-colors disabled:opacity-60 text-base">
                   {submitting
-                    ? progress
-                      ? <><Loader2 size={18} className="animate-spin"/> Lote {progress.done + (progress.current ? 1 : 0)}/{progress.total}{progress.current ? ` · ${progress.current}` : ''}</>
-                      : <><Loader2 size={18} className="animate-spin"/> Preparando…</>
+                    ? <><Loader2 size={18} className="animate-spin"/> {progress || 'Preparando…'}</>
                     : origem === 'novas' ? <>Gerar PDF</> : <>Criar e escolher cartelas</>}
                 </button>
               </div>
-
-              {progress && (
-                <div className="space-y-2">
-                  <div className="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
-                    <div
-                      className="bg-[#0D1F3C] h-3 rounded-full transition-all duration-500"
-                      style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-center text-gray-500 font-medium">
-                    {progress.done === progress.total
-                      ? '✅ Montando PDF final…'
-                      : `Gerando lote ${progress.done + 1} de ${progress.total}${progress.current ? ` (cartelas ${progress.current})` : ''}…`}
-                  </p>
-                </div>
-              )}
             </form>
 
             <div className="lg:sticky lg:top-8">

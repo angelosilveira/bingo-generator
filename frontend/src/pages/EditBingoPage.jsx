@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { doc, getDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import { confirmarReimpressao } from '../services/cartelas'
-import { baixarPdf } from '../services/pdf'
+import { gerarCartelas } from '../services/geracao'
+import { atualizarConvite } from '../services/vendas'
 import { ultimaCartela } from '../utils/conferencia'
 import { Loader2, Plus, ImagePlus, X, Save, CheckCircle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
@@ -70,7 +71,7 @@ export default function EditBingoPage() {
   const [submitting, setSubmitting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [isSaved, setIsSaved] = useState(false)
-  const [progress, setProgress] = useState(null) // { done, total, current }
+  const [progress, setProgress] = useState(null) // etapa em andamento
   const [bingo, setBingo] = useState(null)
   const totalGeradas = bingo ? ultimaCartela(bingo) : 0
   const [imagePreviews, setImagePreviews] = useState([null, null, null])
@@ -124,6 +125,7 @@ export default function EditBingoPage() {
         totalCartelas: totalGeradas,
         updatedAt: new Date(),
       })
+      await atualizarConvite(bingo.vendedor, form)
       setIsSaved(true)
       toast.success('Bingo salvo!')
       setTimeout(() => setIsSaved(false), 3000)
@@ -150,10 +152,10 @@ export default function EditBingoPage() {
         status: 'processing', totalCartelas: totalGeradas, updatedAt: new Date(),
       })
 
-      await baixarPdf(id, { ...form, premioImagens, premioImageBase64: premioImagens[0] || null },
-        [{ inicio, fim: cartelaFim }], setProgress)
+      await atualizarConvite(bingo.vendedor, form)
+      await gerarCartelas({ ...form, id, premioImagens }, [{ inicio, fim: cartelaFim }], setProgress)
 
-      toast.success(`${total} cartelas geradas com sucesso!`)
+      toast.success(`${total} cartelas geradas! Na janela de impressão, escolha “Salvar como PDF”.`, { duration: 8000 })
       navigate('/admin')
     } catch (err) {
       toast.error(err.message || 'Erro ao gerar.')
@@ -273,29 +275,10 @@ export default function EditBingoPage() {
                 <button type="submit" disabled={submitting || saving}
                   className="flex-1 flex items-center justify-center gap-2 bg-[#0D1F3C] hover:bg-[#162E58] text-white font-bold py-3.5 rounded-xl transition-colors disabled:opacity-60 text-base">
                   {submitting
-                    ? progress
-                      ? <><Loader2 size={18} className="animate-spin"/> Lote {progress.done + (progress.current ? 1 : 0)}/{progress.total}{progress.current ? ` · ${progress.current}` : ''}</>
-                      : <><Loader2 size={18} className="animate-spin"/> Preparando…</>
+                    ? <><Loader2 size={18} className="animate-spin"/> {progress || 'Preparando…'}</>
                     : <><Plus size={18}/> Gerar PDF</>}
                 </button>
               </div>
-
-              {/* Barra de progresso */}
-              {progress && (
-                <div className="space-y-2">
-                  <div className="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
-                    <div
-                      className="bg-[#0D1F3C] h-3 rounded-full transition-all duration-500"
-                      style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-center text-gray-500 font-medium">
-                    {progress.done === progress.total
-                      ? '✅ Montando PDF final…'
-                      : `Gerando lote ${progress.done + 1} de ${progress.total}${progress.current ? ` (cartelas ${progress.current})` : ''}…`}
-                  </p>
-                </div>
-              )}
             </form>
             <div className="lg:sticky lg:top-8">
               <BingoCardPreview form={form} imagePreviews={imagePreviews} />

@@ -1,19 +1,83 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Apenas usuários autenticados podem ler/escrever
-    match /bingos/{docId} {
-      allow read, write: if request.auth != null;
 
-      // cartelas/{bloco}: números de cada cartela
-      // conferencia/vendas e conferencia/sorteio: vendidas e números sorteados
-      match /{sub}/{subId} {
-        allow read, write: if request.auth != null;
+    // ⚠️ TROQUE pelo e-mail com que você entra no sistema, senão ninguém entra.
+    // Para mais de um organizador: ['um@exemplo.com', 'outro@exemplo.com']
+    function organizador() {
+      return request.auth != null
+        && request.auth.token.email in ['SEU-EMAIL-DE-LOGIN'];
+    }
+
+    // O vendedor tem conta própria e só vale para o bingo que aponta para ele.
+    // Trocar a senha cria outra conta: a antiga perde o acesso na hora.
+    function vendedorDe(dadosDoBingo) {
+      return request.auth != null
+        && dadosDoBingo.get('vendedor', {}).get('uid', '') == request.auth.uid;
+    }
+
+    match /bingos/{bingoId} {
+      allow read, write: if organizador();
+      allow get: if vendedorDe(resource.data);
+
+      function bingo() {
+        return get(/databases/$(database)/documents/bingos/$(bingoId)).data;
+      }
+      function daConferencia(documento, campo, vazio) {
+        let caminho = /databases/$(database)/documents/bingos/$(bingoId)/conferencia/$(documento);
+        return exists(caminho) ? get(caminho).data.get(campo, vazio) : vazio;
+      }
+      function sorteioComecou() {
+        return daConferencia('sorteio', 'ordem', {}).size() > 0;
+      }
+
+      // cartelas/{bloco}: números das cartelas
+      // conferencia/vendas e conferencia/sorteio: marcadas à mão e pedras sorteadas
+      match /{colecao}/{documento} {
+        allow read, write: if organizador();
+      }
+      match /cartelas/{bloco} {
+        allow read: if vendedorDe(bingo());
+      }
+      match /conferencia/{documento} {
+        allow read: if vendedorDe(bingo());
+      }
+
+      // Uma venda por cartela. Criar por cima de outra é "update", e o vendedor
+      // só pode mudar o pagamento: a mesma cartela nunca é vendida duas vezes.
+      match /vendas/{numero} {
+        function texto(campo, maximo) {
+          let v = request.resource.data[campo];
+          return v is string && v.size() <= maximo;
+        }
+        function vendaValida() {
+          let v = request.resource.data;
+          return v.keys().hasOnly(['numero', 'nome', 'endereco', 'telefone', 'obs', 'pago', 'em'])
+            && v.numero is int && string(v.numero) == numero
+            && v.numero >= 1 && v.numero <= bingo().get('totalCartelas', 0)
+            && texto('nome', 120) && v.nome.size() > 0
+            && texto('endereco', 300) && texto('telefone', 30) && texto('obs', 500)
+            && v.pago is bool && v.em == request.time;
+        }
+        allow read: if vendedorDe(bingo());
+        allow create: if vendedorDe(bingo()) && vendaValida() && !sorteioComecou()
+          && !(int(numero) in daConferencia('vendas', 'vendidas', []));
+        allow update: if vendedorDe(bingo())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pago'])
+          && request.resource.data.pago is bool;
+        allow delete: if vendedorDe(bingo()) && !sorteioComecou();
       }
     }
-    // Config do template (salvar template customizado)
-    match /config/{docId} {
-      allow read, write: if request.auth != null;
+
+    // O que a página de entrada do vendedor mostra. Não tem senha nem usuário.
+    match /vendedores/{codigo} {
+      allow get: if true;
+      allow list, write: if organizador();
+    }
+
+    // Template da cartela
+    match /config/{documento} {
+      allow read, write: if organizador();
     }
   }
 }

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, MapPin, MessageSquare, Phone, RefreshCw } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Loader2, MapPin, MessageSquare, Phone } from 'lucide-react'
 import { toast } from 'react-hot-toast'
+import { explicarErro } from '../services/vendas'
 import { faixasDe, formatarCartela, formatarFaixas } from '../utils/conferencia'
 import { filtrarVendas } from '../utils/vendas'
 
@@ -10,9 +11,9 @@ const VAZIA = { numero: '', nome: '', endereco: '', telefone: '', obs: '', pago:
 
 /**
  * Registro e lista de vendas, igual para vendedor e organizador.
- * @param {{ api: object, organizador?: boolean, onSessaoExpirada?: () => void }} props
+ * @param {{ api: ReturnType<import('../services/vendas').vendasDoBingo>, organizador?: boolean, onDados?: (dados: object) => void, onNegado?: () => void }} props
  */
-export default function PainelVendas({ api, organizador = false, onSessaoExpirada }) {
+export default function PainelVendas({ api, organizador = false, onDados, onNegado }) {
   const [dados, setDados] = useState(null)
   const [erro, setErro] = useState(null)
   const [ocupado, setOcupado] = useState(false)
@@ -22,22 +23,10 @@ export default function PainelVendas({ api, organizador = false, onSessaoExpirad
   const numeroRef = useRef(null)
   const nomeRef = useRef(null)
 
-  const tratar = useCallback((err) => {
-    if (err.status === 401 && onSessaoExpirada) onSessaoExpirada()
-    else setErro(err.message)
-  }, [onSessaoExpirada])
-
-  const carregar = useCallback(async () => {
-    try { setDados(await api.listar()); setErro(null) } catch (err) { tratar(err) }
-  }, [api, tratar])
-
-  useEffect(() => {
-    carregar()
-    // Outra pessoa pode ter vendido enquanto esta aba estava escondida.
-    const aoVoltar = () => document.visibilityState === 'visible' && carregar()
-    document.addEventListener('visibilitychange', aoVoltar)
-    return () => document.removeEventListener('visibilitychange', aoVoltar)
-  }, [carregar])
+  useEffect(() => api.ouvir(
+    novos => { setDados(novos); onDados?.(novos) },
+    err => err.code === 'permission-denied' && onNegado ? onNegado() : setErro(explicarErro(err)),
+  ), [api, onDados, onNegado])
 
   const porNumero = useMemo(() => new Map(dados?.vendas.map(v => [v.numero, v])), [dados])
   const semComprador = useMemo(() => new Set(dados?.semComprador), [dados])
@@ -45,7 +34,7 @@ export default function PainelVendas({ api, organizador = false, onSessaoExpirad
 
   if (!dados) {
     return erro
-      ? <div className={CARTAO}><p role="alert" className="text-red-700 text-sm">{erro}</p><button type="button" onClick={carregar} className="mt-3 text-sm font-semibold text-[#0D47C8] underline">Tentar de novo</button></div>
+      ? <div className={CARTAO}><p role="alert" className="text-red-700 text-sm">{erro}</p></div>
       : <p className="text-gray-500 py-10 text-center">Carregando as vendas…</p>
   }
 
@@ -67,8 +56,7 @@ export default function PainelVendas({ api, organizador = false, onSessaoExpirad
     setOcupado(true)
     setErro(null)
     try { await acao() } catch (err) {
-      tratar(err)
-      if (err.status === 409) carregar() // alguém chegou antes: mostra a situação atual
+      setErro(explicarErro(err))
     } finally { setOcupado(false) }
   }
   const confirmarNoSorteio = () => !sorteioComecou ||
@@ -78,27 +66,18 @@ export default function PainelVendas({ api, organizador = false, onSessaoExpirad
     e.preventDefault()
     if (avisoNumero || !confirmarNoSorteio()) return
     executar(async () => {
-      const venda = await api.registrar({ ...form, numero: n })
-      setDados(d => ({
-        ...d,
-        vendas: [...d.vendas, venda].sort((a, b) => a.numero - b.numero),
-        semComprador: d.semComprador.filter(x => x !== venda.numero),
-      }))
+      await api.registrar({ ...form, numero: n })
       setForm(VAZIA)
-      toast.success(`Cartela ${venda.numero} registrada para ${venda.nome}`)
+      toast.success(`Cartela ${n} registrada para ${form.nome.trim()}`)
       numeroRef.current?.focus()
     })
   }
-  const alternarPago = (v) => executar(async () => {
-    await api.marcarPago(v.numero, !v.pago)
-    setDados(d => ({ ...d, vendas: d.vendas.map(x => x.numero === v.numero ? { ...x, pago: !v.pago } : x) }))
-  })
+  const alternarPago = (v) => executar(() => api.marcarPago(v.numero, !v.pago))
   const desfazer = (v) => {
     if (!window.confirm(`Desfazer a venda da cartela ${v.numero} (${v.nome})?\n\nEla volta a ficar disponível e sai da conferência.`)) return
     if (!confirmarNoSorteio()) return
     executar(async () => {
       await api.desfazer(v.numero)
-      setDados(d => ({ ...d, vendas: d.vendas.filter(x => x.numero !== v.numero) }))
       toast.success(`Venda da cartela ${v.numero} desfeita`)
     })
   }
@@ -171,9 +150,6 @@ export default function PainelVendas({ api, organizador = false, onSessaoExpirad
       <section id="lista-de-vendas" className={`${CARTAO} scroll-mt-4`}>
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="font-bold text-gray-800">Vendas registradas</h2>
-          <button type="button" disabled={ocupado} onClick={() => executar(carregar)} className="flex items-center gap-1.5 text-sm font-semibold text-[#0D47C8] py-1">
-            <RefreshCw size={14} /> Atualizar
-          </button>
         </div>
         {vendas.length === 0 ? <p className="text-sm text-gray-500">Nenhuma venda registrada ainda.</p> : (
           <>

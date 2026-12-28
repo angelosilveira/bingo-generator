@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FileUp, Ticket } from 'lucide-react'
 import { toast } from 'react-hot-toast'
@@ -6,9 +6,10 @@ import Layout from '../components/Layout'
 import PainelVendas from '../components/PainelVendas'
 import { mensagemDeErro } from '../hooks/useConferencia'
 import { buscarBingo } from '../services/cartelas'
-import { tokenDoOrganizador, vendasDoBingo } from '../services/vendas'
+import { db } from '../services/firebase'
+import { explicarErro, importarVendas, salvarAcesso, vendasDoBingo } from '../services/vendas'
 import { faixasDe, formatarFaixas } from '../utils/conferencia'
-import { lerArquivoDeVendas, linkDoVendedor, mensagemParaVendedor } from '../utils/vendas'
+import { lerArquivoDeVendas, limparUsuario, linkDoVendedor, mensagemParaVendedor } from '../utils/vendas'
 
 const BOTAO = 'border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors'
 
@@ -16,8 +17,9 @@ export default function VendasPage() {
   const { id } = useParams()
   const [bingo, setBingo] = useState(undefined)
   const [erro, setErro] = useState(null)
-  const [versao, setVersao] = useState(0) // muda depois de importar, para recarregar a lista
-  const api = useMemo(() => vendasDoBingo(id, tokenDoOrganizador), [id])
+  const api = useMemo(() => vendasDoBingo(db, id, { organizador: true }), [id])
+  const situacao = useRef(null) // o que já está vendido, para a importação não repetir
+  const guardar = useCallback(dados => { situacao.current = dados }, [])
 
   useEffect(() => {
     let ativo = true
@@ -37,9 +39,9 @@ export default function VendasPage() {
               </div>
               <Link to={`/cartelas/${id}`} className={`${BOTAO} flex items-center gap-2`}><Ticket size={16} /> Cartelas</Link>
             </div>
-            <Vendedor api={api} bingo={bingo} onSalvo={vendedor => setBingo(b => ({ ...b, vendedor }))} />
-            <PainelVendas key={versao} api={api} organizador />
-            <Importar api={api} onImportado={() => setVersao(v => v + 1)} />
+            <Vendedor bingo={bingo} onSalvo={vendedor => setBingo(b => ({ ...b, vendedor }))} />
+            <PainelVendas api={api} organizador onDados={guardar} />
+            <Importar bingoId={id} situacao={situacao} />
           </>
         )}
       </main>
@@ -47,7 +49,7 @@ export default function VendasPage() {
   )
 }
 
-function Vendedor({ api, bingo, onSalvo }) {
+function Vendedor({ bingo, onSalvo }) {
   const acesso = bingo.vendedor
   const [editando, setEditando] = useState(!acesso)
   const [senha, setSenha] = useState(null) // só existe logo depois de definida
@@ -56,14 +58,16 @@ function Vendedor({ api, bingo, onSalvo }) {
 
   const salvar = async (e) => {
     e.preventDefault()
-    const dados = Object.fromEntries(new FormData(e.currentTarget))
+    const { nome, usuario, senha } = Object.fromEntries(new FormData(e.currentTarget))
+    const dados = { nome: nome.trim(), usuario: limparUsuario(usuario), senha }
     setErro(null)
+    if (!dados.nome || !dados.usuario) { setErro('Informe o nome e um usuário com letras ou números.'); return }
     setSalvando(true)
     try {
-      onSalvo(await api.salvarAcesso(dados))
+      onSalvo(await salvarAcesso(bingo, dados))
       setSenha(dados.senha || null)
       setEditando(false)
-    } catch (err) { setErro(err.message) } finally { setSalvando(false) }
+    } catch (err) { setErro(explicarErro(err)) } finally { setSalvando(false) }
   }
   const campo = 'mt-1 w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D47C8]'
 
@@ -77,7 +81,7 @@ function Vendedor({ api, bingo, onSalvo }) {
             <label className="text-sm font-medium text-gray-600">Nome<input name="nome" required maxLength={120} defaultValue={acesso?.nome} className={campo} /></label>
             <label className="text-sm font-medium text-gray-600">Usuário<input name="usuario" required maxLength={40} autoCapitalize="none" autoComplete="off" defaultValue={acesso?.usuario} className={campo} /></label>
             <label className="text-sm font-medium text-gray-600">{acesso ? 'Nova senha (opcional)' : 'Senha'}
-              <input name="senha" required={!acesso} minLength={4} maxLength={100} autoComplete="off" placeholder={acesso ? 'Em branco, mantém' : 'Ao menos 4 caracteres'} className={campo} /></label>
+              <input name="senha" required={!acesso} minLength={6} maxLength={100} autoComplete="off" placeholder={acesso ? 'Em branco, mantém' : 'Ao menos 6 caracteres'} className={campo} /></label>
           </div>
           <p role="alert" className="text-sm text-red-700 mt-2 empty:hidden">{erro}</p>
           <div className="flex gap-2 mt-4">
@@ -113,7 +117,7 @@ function EnviarAcesso({ bingo, acesso, senha, onEditar }) {
   )
 }
 
-function Importar({ api, onImportado }) {
+function Importar({ bingoId, situacao }) {
   const input = useRef(null)
   const [ocupado, setOcupado] = useState(false)
   const [resultado, setResultado] = useState(null)
@@ -125,9 +129,9 @@ function Importar({ api, onImportado }) {
     try {
       const { titulo, vendas } = lerArquivoDeVendas(await arquivo.text())
       if (!window.confirm(`Trazer ${vendas.length} vendas de "${titulo}" para este bingo?`)) return
-      setResultado(await api.importar(vendas))
-      onImportado()
-    } catch (err) { toast.error(err.message) } finally { setOcupado(false) }
+      if (!situacao.current) throw new Error('Espere a lista de vendas carregar e tente de novo.')
+      setResultado(await importarVendas(bingoId, vendas, situacao.current))
+    } catch (err) { toast.error(explicarErro(err)) } finally { setOcupado(false) }
   }
 
   return (

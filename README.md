@@ -6,92 +6,25 @@ Sistema web para geração de cartelas de bingo em PDF com painel administrativo
 
 | Camada | Tecnologia |
 |--------|-----------|
-| Frontend | React 18 + Vite + TailwindCSS |
-| Backend | Node.js + Express + Puppeteer |
+| App | React 18 + Vite + TailwindCSS, publicado na Vercel |
 | Banco de dados | Firebase Firestore |
-| Storage (imagens) | Firebase Storage |
-| Autenticação | Firebase Auth (email + senha fixa) |
+| Contas | Firebase Auth (e-mail e senha) |
+| Permissões | `firestore.rules` |
+| PDF | impressão do próprio navegador |
 
-## Estrutura do projeto
+Não há servidor próprio: o navegador fala direto com o Firebase, e as regras do Firestore decidem quem pode o quê.
 
-```
-bingo-generator/
-├── frontend/          # React app
-│   └── src/
-│       ├── components/  # Componentes reutilizáveis
-│       ├── pages/       # Login, Dashboard, Novo Bingo
-│       ├── hooks/       # useAuth, useBingo
-│       ├── services/    # Firebase, API calls
-│       └── contexts/    # AuthContext
-├── backend/           # Node.js + Express
-│   └── src/
-│       ├── routes/      # /api/bingo
-│       ├── services/    # PDF generator (Puppeteer)
-│       └── templates/   # HTML da cartela de bingo
-└── README.md
-```
+## Configurar
 
-## Setup
-
-### Pré-requisitos
-- Node.js 18+
-- Conta no Firebase (Firestore + Storage + Auth)
-
-### 1. Clone e instale dependências
+1. No [Firebase Console](https://console.firebase.google.com), crie um projeto com **Firestore** e **Authentication → E-mail/senha**. Deixe a criação de contas ativada: é assim que o acesso do vendedor é criado.
+2. Em Authentication, crie a sua conta de organizador.
+3. Em Firestore → Regras, cole o `firestore.rules`, **troque `SEU-EMAIL-DE-LOGIN` pelo e-mail dessa conta** e publique. Só os e-mails dessa lista são organizadores; qualquer outra conta não vê nada.
+4. Copie `frontend/.env.example` para `frontend/.env` e preencha com os dados do app Web do projeto.
 
 ```bash
-# Frontend
-cd frontend && npm install
-
-# Backend
-cd backend && npm install
-```
-
-### 2. Configure o Firebase
-
-No Firebase Console:
-1. Crie um projeto
-2. Ative **Authentication** → Email/Password
-3. Ative **Firestore Database**
-4. Ative **Storage**
-5. Crie o usuário: `angelo.silveira09@gmail.com` com uma senha
-6. Copie as credenciais do projeto
-
-### 3. Variáveis de ambiente
-
-**frontend/.env**
-```env
-VITE_FIREBASE_API_KEY=
-VITE_FIREBASE_AUTH_DOMAIN=
-VITE_FIREBASE_PROJECT_ID=
-VITE_FIREBASE_STORAGE_BUCKET=
-VITE_FIREBASE_MESSAGING_SENDER_ID=
-VITE_FIREBASE_APP_ID=
-VITE_API_URL=http://localhost:3001
-```
-
-**backend/.env**
-```env
-PORT=3001
-FIREBASE_PROJECT_ID=
-FIREBASE_PRIVATE_KEY=
-FIREBASE_CLIENT_EMAIL=
-FRONTEND_URL=http://localhost:5173
-```
-
-### 4. Firebase Admin SDK (backend)
-
-No Firebase Console → Configurações do projeto → Contas de serviço → Gerar nova chave privada.
-Salve o JSON e configure as variáveis acima.
-
-### 5. Rode o projeto
-
-```bash
-# Backend
-cd backend && npm run dev
-
-# Frontend (outro terminal)
-cd frontend && npm run dev
+cd frontend
+npm install
+npm run dev
 ```
 
 ## Funcionalidades
@@ -121,12 +54,9 @@ Em **Vendas**, crie o acesso do vendedor e envie a mensagem pelo WhatsApp. Ele a
 
 - A venda entra na conferência na hora, paga ou pendente.
 - Depois da primeira pedra, o vendedor não vende nem desfaz venda. O organizador ainda pode, com aviso.
-- Trocar a senha encerra as sessões abertas do vendedor.
 - **Trazer vendas do Bingo Vendas** importa o arquivo exportado pelo sistema antigo.
 
-As vendas passam pelo back-end (`/api/vendas`), que precisa estar publicado. O GitHub publica o back-end no Fly a cada mudança em `backend/` na `main`, usando o segredo `FLY_API_TOKEN` do repositório.
-
-Como agora há dados de compradores, desative o cadastro de novos usuários em Firebase Console → Authentication → Configurações → Ações do usuário. Qualquer conta do projeto tem acesso de organizador.
+Cada senha nova cria outra conta no Firebase; a anterior perde o acesso na hora. As contas antigas podem ser apagadas em Authentication quando quiser.
 
 ### Se algo der errado no meio do sorteio
 
@@ -149,12 +79,12 @@ Um bingo pode juntar cartelas de várias origens: geradas em levas (1–500, dep
 | Documento | Conteúdo |
 |-----------|----------|
 | `bingos/{id}/cartelas/{bloco}` | números das cartelas, 100 por documento |
-| `bingos/{id}/conferencia/vendas` | `vendidas`: números que concorrem, sem dados pessoais |
-| `bingos/{id}/vendas/{bloco}` | comprador de cada cartela, 100 por documento |
-| `vendedores/{codigo}` | acesso do vendedor, com hash da senha. Só o back-end lê |
+| `bingos/{id}/vendas/{numero}` | venda registrada, com comprador e pagamento |
+| `bingos/{id}/conferencia/vendas` | `vendidas`: marcadas à mão, sem comprador. Também concorrem |
+| `vendedores/{codigo}` | o que a página de entrada do vendedor mostra, sem segredo |
 | `bingos/{id}/conferencia/sorteio` | `ordem`: posição de cada pedra; `anterior`: sorteio antes do último Zerar |
 
-Testes: `npm test` em `frontend/` e em `backend/`.
+Testes: `npm test` em `frontend/`.
 
 ## Regras do Bingo (geração de números)
 

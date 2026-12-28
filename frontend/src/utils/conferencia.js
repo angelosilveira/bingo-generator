@@ -1,6 +1,6 @@
 // Regras da conferência. Funções puras: nada de React nem de Firebase aqui.
 
-// Mesmo formato gravado por backend/src/services/cartelasStore.js.
+// As cartelas ficam 100 por documento: abrir 700 lê 7 documentos.
 export const TAMANHO_BLOCO = 100
 export const blocoDe = (numero) => Math.floor((numero - 1) / TAMANHO_BLOCO)
 
@@ -10,6 +10,17 @@ const POR_LETRA = 15
 
 export const letraDe = (n) => LETRAS[Math.floor((n - 1) / POR_LETRA)]
 export const numerosDaLetra = (i) => Array.from({ length: POR_LETRA }, (_, k) => i * POR_LETRA + k + 1)
+
+/** Matriz 5x5 → 24 números na ordem de leitura (linha a linha, sem o LIVRE). */
+export const rowsParaNumeros = (rows) => rows.flat().filter(c => !c.free).map(c => c.value)
+
+/** 24 números na ordem de leitura → matriz 5x5 com o LIVRE no centro. */
+export function numerosParaRows(numeros) {
+  const celulas = numeros.map(value => ({ value, free: false }))
+  celulas.splice(12, 0, { value: 'FREE', free: true })
+  return Array.from({ length: 5 }, (_, i) => celulas.slice(i * 5, i * 5 + 5))
+}
+
 export const formatarCartela = (n) => String(n).padStart(4, '0')
 
 /** Uma cartela válida, na ordem de leitura: 24 números distintos, cada um na sua coluna. */
