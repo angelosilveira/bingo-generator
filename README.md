@@ -46,7 +46,7 @@ npm run dev
 3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
    As vendas registradas em **Vendas** já entram marcadas.
 4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
-5. Quando houver vencedora, **Ver números** mostra a cartela inteira, com a ordem em que cada pedra saiu, para o público conferir com o papel.
+5. Quando houver vencedora, **Ver números** mostra o nome de quem comprou e a cartela inteira, com a ordem em que cada pedra saiu, para o público conferir com o papel.
 
 ### Vendas e vendedor
 

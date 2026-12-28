@@ -166,9 +166,35 @@
 .conf-todas li { padding: .35em 0; text-align: center; border-radius: 6px; background: var(--azul); color: #fff; }
 
 /* Canhoto: a vencedora é destacada do talão. */
-.conf-canhoto { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--papel); color: var(--azul); text-align: center; }
+.conf-canhoto { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); grid-auto-rows: auto; background: var(--papel); color: var(--azul); text-align: center; }
 .conf-canhoto::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 3px dashed var(--azul); }
 .conf-fechou { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/*
+ * A letra é a maior entre caber em uma linha ou em duas: nome curto fica numa linha só,
+ * nome comprido quebra em vez de encolher. 4.4em é o número da cartela ao lado.
+ */
+.conf-canhoto :is(.conf-ganhador, .conf-ganhadores span) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.12; }
+.conf-canhoto .conf-ganhador {
+  font-size: clamp(13px, max(
+    min(15cqh, 90cqw / (var(--letras) * .64)),
+    min(10.5cqh, 90cqw / ((var(--letras) / 2 + 3) * .64))
+  ), 46px);
+  font-weight: 900;
+}
+.conf-ganhadores {
+  min-height: 0;
+  align-self: center;
+  display: grid;
+  gap: .25em;
+  text-align: left;
+  font-size: clamp(11px, max(
+    min(44cqh / (var(--linhas) * 1.5), 88cqw / (var(--letras) * .62 + 4.4)),
+    min(44cqh / (var(--linhas) * 2.55), 88cqw / ((var(--letras) / 2 + 3) * .62 + 4.4))
+  ), 44px);
+  font-weight: 800;
+}
+.conf-ganhadores li { display: flex; align-items: center; gap: .5em; min-width: 0; }
+.conf-ganhadores b { flex-shrink: 0; padding: .1em .4em; border-radius: .2em; background: var(--azul); color: #fff; font-weight: 900; line-height: 1.15; }
 .conf-ver-numeros { flex-shrink: 0; padding: .45em .8em; border-radius: 8px; background: var(--azul-escuro); color: #fff; font-size: clamp(12px, min(9cqh, 5cqw), 24px); font-weight: 700; white-space: nowrap; }
 .conf-canhoto .conf-fechou p { text-align: left; font-size: clamp(12px, min(10cqh, 5.4cqw), 28px); }
 .conf-canhoto p { font-size: clamp(12px, min(11cqh, 7cqw), 32px); font-weight: 700; line-height: 1.2; }
@@ -177,6 +203,8 @@
 .conf-canhoto .conf-lista li { width: 3em; }
 .conf-canhoto .conf-lista { color: #fff; font-size: clamp(13px, min(22cqh, 12cqw), 60px); font-weight: 900; }
 .conf-vencedora { align-self: center; font-size: min(56cqh, 32cqw); }
+/* Com o nome embaixo, sobra menos altura para o número. */
+.conf-canhoto:has(.conf-ganhador) .conf-vencedora { font-size: min(33cqh, 28cqw); }
 .conf-canhoto.venceu { background: var(--vitoria); color: var(--azul-escuro); }
 .conf-canhoto.venceu .conf-vencedora { animation: conf-chegada .5s ease-out; }
 .conf-rodape { font-size: clamp(13px, 2.5vmin, 28px); font-weight: 600; line-height: 1.3; }
@@ -233,7 +261,7 @@
   .conf-topo nav :is(a, button) { padding: .5em .6em; }
   .conf-quadro:not(.conf-canhoto) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); text-align: center; }
   .conf-quadro:not(.conf-canhoto) .conf-lista, .conf-canhoto.muitas .conf-lista { display: none; }
-  .conf-fechou p { display: none; } /* aparece ao abrir a cartela */
+  .conf-fechou p, .conf-canhoto.muitas .conf-ganhadores { display: none; }
   .conf-quadro h2 { font-size: 13px; }
   .conf-quadro .conf-total, .conf-quadro.cheio .conf-total { font-size: min(62cqh, 30cqw); }
   .conf-quadro:has(.conf-ver, .conf-ver-numeros) { padding-bottom: 22px; }
@@ -245,6 +273,19 @@
   .conf-topo { column-gap: 7px; font-size: 12px; }
 }
 
+/* Quadro baixo demais para os nomes: ficam os números, e o nome aparece em "Ver números". */
+@container (max-height: 140px) {
+  .conf-canhoto .conf-ganhadores { display: flex; flex-wrap: wrap; justify-content: center; font-size: clamp(13px, 18cqh, 24px); }
+  .conf-canhoto .conf-ganhadores span { display: none; }
+  .conf-canhoto p.conf-ganhador { font-size: clamp(12px, 14cqh, 18px); -webkit-line-clamp: 1; }
+  .conf-canhoto:has(.conf-ganhador) .conf-vencedora { font-size: min(26cqh, 24cqw); }
+}
+
+@container (max-height: 64px) {
+  .conf-canhoto p.conf-ganhador { display: none; }
+  .conf-canhoto:has(.conf-ganhador) .conf-vencedora { font-size: min(50cqh, 24cqw); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .conf *, .conf *::before { animation: none !important; }
 }
@@ -253,8 +294,10 @@
 .conf-prova[open] { display: flex; flex-direction: column; width: min(96vw, 86dvh); height: min(96dvh, 172vw); max-height: none; overflow: hidden; padding: clamp(12px, 2.2vmin, 28px); }
 .conf-prova h2 { margin: 0; font-size: clamp(26px, 6vmin, 64px); font-weight: 900; line-height: 1.05; }
 .conf-prova > p { font-size: clamp(15px, 2.8vmin, 30px); font-weight: 600; }
+.conf-prova .conf-prova-nome { font-size: clamp(18px, 4.2vmin, 46px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
 .conf-abas { display: flex; flex-wrap: wrap; gap: 6px; max-height: 5.4em; overflow: auto; margin-top: .5em; font-size: clamp(14px, 2.2vmin, 22px); }
 .conf-abas button { padding: .3em .6em; border-radius: 6px; background: var(--linha); color: var(--tinta); font-weight: 800; }
+.conf-abas span { display: inline-block; max-width: 11em; margin-left: .5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 600; }
 .conf-abas button[aria-pressed=true] { background: var(--azul); color: #fff; }
 .conf-papel { container-type: size; flex: 1; min-height: 0; display: grid; place-items: center; margin-top: .6em; }
 .conf-cartela {

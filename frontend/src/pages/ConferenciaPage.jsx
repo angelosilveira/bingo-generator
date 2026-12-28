@@ -85,7 +85,7 @@ function useBingoDaTela() {
 function ConferenciaDoBingo() {
   const { bingo, carregando: carregandoBingo, erro: erroBingo } = useBingoDaTela()
   const {
-    cartelas, vendidas, ordem, anterior, sorteados, sorteioSalvo, sorteioDesconhecido, sincronizado, carregando, erro,
+    cartelas, vendidas, compradores, ordem, anterior, sorteados, sorteioSalvo, sorteioDesconhecido, sincronizado, carregando, erro,
   } = useConferencia(bingo?.id)
   const apuracao = useMemo(
     () => cartelas && vendidas && sorteados ? apurar(cartelas, vendidas, sorteados) : null,
@@ -141,6 +141,7 @@ function ConferenciaDoBingo() {
       onRestaurar={anterior && (() => restaurarSorteio(bingo.id, anterior).catch(falhou))}
       apuracao={apuracao}
       cartelas={cartelas}
+      compradores={compradores}
       aviso={aviso}
       semInternet={semInternet}
       offline={<ProntoOffline offline={offline} totalCartelas={numeros.length} linkCartelas={linkCartelas} />}
@@ -150,7 +151,7 @@ function ConferenciaDoBingo() {
 
 const nomeDaPedra = (n) => `${letraDe(n)}${n}`
 
-function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, cartelas, aviso, semInternet, offline }) {
+function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, cartelas, compradores, aviso, semInternet, offline }) {
   useTelaAcesa()
   const premio = bingo?.premio?.trim() || 'Tabela de conferência'
   // Nome longo vai em duas linhas; a folga cobre a quebra, que não cai bem no meio.
@@ -191,7 +192,7 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
 
       <Ultimos sorteados={sorteados} onRestaurar={onRestaurar} />
       <Tabela sorteados={sorteados} onTocar={n => sorteados.includes(n) ? setPergunta(n) : onMarcar(n)} />
-      <Resultado apuracao={apuracao} cartelas={cartelas} sorteados={sorteados} aviso={aviso} semInternet={semInternet} offline={offline} />
+      <Resultado apuracao={apuracao} cartelas={cartelas} compradores={compradores} sorteados={sorteados} aviso={aviso} semInternet={semInternet} offline={offline} />
 
       {pergunta && (
         <Dialogo titulo={`Desmarcar ${nomeDaPedra(pergunta)}?`} onFechar={() => setPergunta(null)}>
@@ -273,10 +274,15 @@ function Tabela({ sorteados, onTocar }) {
   )
 }
 
-function Resultado({ apuracao, cartelas, sorteados, aviso, semInternet, offline }) {
+function Resultado({ apuracao, cartelas, compradores, sorteados, aviso, semInternet, offline }) {
   const { porDuas = [], porUma = [], vencedoras = [], bolaDaVitoria, emJogo } = apuracao || {}
   const venceu = vencedoras.length > 0
   const [conferindo, setConferindo] = useState(null) // cartela vencedora aberta na tela
+  // Só o nome vai para o telão; telefone e endereço ficam na tela Vendas.
+  const nomeDe = (n) => compradores?.get(n)?.nome
+  const maiorNome = Math.max(8, ...vencedoras.map(n => nomeDe(n)?.length || 0))
+  // Até 3, cada vencedora tem a sua linha com o nome; mais que isso, os nomes ficam em "Ver números".
+  const emLinhas = vencedoras.length > 1 && vencedoras.length <= 3 && vencedoras.some(nomeDe)
   return (
     <aside className="conf-resultado" aria-label="Situação das cartelas vendidas">
       <Quadro titulo="Por 2 números" cartelas={porDuas} ativo={!!apuracao} />
@@ -287,7 +293,16 @@ function Resultado({ apuracao, cartelas, sorteados, aviso, semInternet, offline 
           <>
             {vencedoras.length === 1
               ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
-              : <ListaCartelas cartelas={vencedoras} />}
+              : emLinhas
+                ? (
+                  <ul className="conf-ganhadores" style={{ '--letras': maiorNome, '--linhas': vencedoras.length }}>
+                    {vencedoras.map(n => <li key={n}><b>{formatarCartela(n)}</b><span>{nomeDe(n) || 'Sem comprador registrado'}</span></li>)}
+                  </ul>
+                )
+                : <ListaCartelas cartelas={vencedoras} />}
+            {vencedoras.length === 1 && nomeDe(vencedoras[0]) && (
+              <p className="conf-ganhador" style={{ '--letras': maiorNome }}>{nomeDe(vencedoras[0])}</p>
+            )}
             <div className="conf-fechou">
               <p>{vencedoras.length > 1 ? 'Fecharam' : 'Fechou'} na {bolaDaVitoria}ª pedra</p>
               <button type="button" className="conf-ver-numeros" onClick={() => setConferindo(vencedoras[0])}>Ver números</button>
@@ -300,6 +315,7 @@ function Resultado({ apuracao, cartelas, sorteados, aviso, semInternet, offline 
           numero={conferindo}
           numeros={cartelas.get(conferindo)}
           vencedoras={vencedoras}
+          nomeDe={nomeDe}
           sorteados={sorteados}
           bolaDaVitoria={bolaDaVitoria}
           onEscolher={setConferindo}
@@ -317,16 +333,19 @@ function Resultado({ apuracao, cartelas, sorteados, aviso, semInternet, offline 
 }
 
 /** A cartela como no papel, com a ordem em que cada pedra saiu, para o público conferir. */
-function CartelaVencedora({ numero, numeros, vencedoras, sorteados, bolaDaVitoria, onEscolher, onFechar }) {
+function CartelaVencedora({ numero, numeros, vencedoras, nomeDe, sorteados, bolaDaVitoria, onEscolher, onFechar }) {
   const ultima = sorteados[bolaDaVitoria - 1]
   const celulas = [...numeros.slice(0, 12), null, ...numeros.slice(12)] // null é o LIVRE do centro
   return (
     <Dialogo titulo={`Cartela ${formatarCartela(numero)}`} className="conf-prova" onFechar={onFechar}>
+      <p className="conf-prova-nome">{nomeDe(numero) || 'Comprador não registrado'}</p>
       <p>Fechou na {bolaDaVitoria}ª pedra, com {nomeDaPedra(ultima)}.</p>
       {vencedoras.length > 1 && (
         <div className="conf-abas" role="group" aria-label="Cartelas vencedoras">
           {vencedoras.map(n => (
-            <button key={n} type="button" aria-pressed={n === numero} onClick={() => onEscolher(n)}>{formatarCartela(n)}</button>
+            <button key={n} type="button" aria-pressed={n === numero} onClick={() => onEscolher(n)}>
+              {formatarCartela(n)}{nomeDe(n) && <span>{nomeDe(n)}</span>}
+            </button>
           ))}
         </div>
       )}
