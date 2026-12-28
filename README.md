@@ -111,6 +111,7 @@ cd frontend && npm run dev
 1. Publique o `firestore.rules` no Firebase Console (Firestore → Regras). Sem isso o navegador não lê as cartelas.
 2. No admin, abra **Cartelas** no bingo. Se ele foi impresso antes de o sistema salvar os números, use **Importar PDF** com o arquivo original.
 3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
+   Se as vendas estão no Bingo Vendas, cole o link de **Ligar à conferência** em **Vendas do Bingo Vendas** e clique em **Buscar vendas**. Pagas e pendentes concorrem.
 4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
 
 ### Se algo der errado no meio do sorteio
@@ -134,7 +135,7 @@ Um bingo pode juntar cartelas de várias origens: geradas em levas (1–500, dep
 | Documento | Conteúdo |
 |-----------|----------|
 | `bingos/{id}/cartelas/{bloco}` | números das cartelas, 100 por documento |
-| `bingos/{id}/conferencia/vendas` | cartelas vendidas |
+| `bingos/{id}/conferencia/vendas` | `vendidas`; `origem` e `importadas`: link do Bingo Vendas e o que veio na última busca |
 | `bingos/{id}/conferencia/sorteio` | `ordem`: posição de cada pedra; `anterior`: sorteio antes do último Zerar |
 
 Testes: `npm test` em `frontend/` e em `backend/`.

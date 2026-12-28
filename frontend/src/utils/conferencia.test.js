@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apurar, cartelaValida, faixasDe, formatarFaixas, lerFaixas, letraDe, numerosDoBingo } from './conferencia.js'
+import { apurar, cartelaValida, compararVendas, faixasDe, formatarFaixas, lerFaixas, letraDe, numerosDoBingo } from './conferencia.js'
 
 // Cartela "deslocada": coluna B usa d+1..d+5, I usa d+16..d+20, etc.
 function cartela(d = 0) {
@@ -72,4 +72,14 @@ test('bingo antigo conta as cartelas sem números; o novo só tem as salvas', ()
   assert.deepEqual(numerosDoBingo({ totalCartelas: 5 }, salvas), [1, 2, 3, 4, 5])
   assert.deepEqual(numerosDoBingo({ totalCartelas: 5, numerosSalvos: true }, salvas), [4, 5])
   assert.deepEqual(numerosDoBingo({ status: 'draft', quantidadeCartelas: 100 }, new Map()), [])
+})
+
+test('vendas de fora: soma as novas, retira as devolvidas e preserva as marcadas à mão', () => {
+  const r = compararVendas({
+    doVendas: [1, 2, 3, 999],
+    vendidas: new Set([1, 4, 50]), // 4 veio da última busca e foi devolvida; 50 foi marcada aqui
+    importadas: [1, 4],
+    existentes: Array.from({ length: 100 }, (_, i) => i + 1),
+  })
+  assert.deepEqual(r, { novas: [2, 3], retiradas: [4], inexistentes: [999], soAqui: [50] })
 })

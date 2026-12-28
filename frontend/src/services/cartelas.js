@@ -6,7 +6,7 @@ import { db } from './firebase'
 import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, ultimaCartela } from '../utils/conferencia'
 
 // bingos/{id}/cartelas/{bloco}      { inicio, cartelas: { [numero]: number[24] } }
-// bingos/{id}/conferencia/vendas    { vendidas: number[] }
+// bingos/{id}/conferencia/vendas    { vendidas: number[], importadas?, origem?: { link, titulo, em } }
 // bingos/{id}/conferencia/sorteio   { ordem: { [pedra]: posição }, anterior? }
 //
 // Sem internet, o Firestore aplica a escrita aqui na hora e envia quando a conexão
@@ -55,7 +55,12 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
   const encerrar = [
     onSnapshot(refBlocos(id), comEstado, s => aoMudar({ cartelas: juntarBlocos(s), cartelasSalvas: salvo(s) }), aoFalhar),
     onSnapshot(refVendas(id), comEstado,
-      s => aoMudar({ vendidas: new Set(s.data()?.vendidas), vendasSalvas: salvo(s) }), aoFalhar),
+      s => aoMudar({
+        vendidas: new Set(s.data()?.vendidas),
+        importadas: s.data()?.importadas || [],
+        origemVendas: s.data()?.origem || null,
+        vendasSalvas: salvo(s),
+      }), aoFalhar),
     onSnapshot(refSorteio(id), comEstado, s => aoMudar({
       ordem: s.data()?.ordem || {},
       anterior: s.data()?.anterior || null,
@@ -69,6 +74,17 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
 
 export const marcarVendas = (id, numeros, vendida) =>
   setDoc(refVendas(id), { vendidas: vendida ? arrayUnion(...numeros) : arrayRemove(...numeros) }, { merge: true })
+
+/** Aplica o resultado de uma busca no Bingo Vendas e lembra o que veio de lá. */
+export function aplicarVendas(id, { link, titulo, vendidas, novas, retiradas }) {
+  exigirInternet()
+  const lote = writeBatch(db)
+  const mudar = (dados) => lote.set(refVendas(id), dados, { merge: true })
+  mudar({ importadas: vendidas, origem: { link, titulo, em: new Date() } })
+  if (novas.length) mudar({ vendidas: arrayUnion(...novas) })
+  if (retiradas.length) mudar({ vendidas: arrayRemove(...retiradas) })
+  return lote.commit()
+}
 
 const mudarOrdem = (id, mudancas) => setDoc(refSorteio(id), { ordem: mudancas }, { merge: true })
 export const marcarPedra = (id, pedra, posicao) => mudarOrdem(id, { [pedra]: posicao })

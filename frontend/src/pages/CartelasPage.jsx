@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { FileUp, Layers, Loader2, MonitorPlay, Plus } from 'lucide-react'
+import { FileUp, Layers, Loader2, MonitorPlay, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
 import { mensagemDeErro, useConferencia, useDurou } from '../hooks/useConferencia'
-import { buscarBingo, buscarCartelas, listarBingos, marcarVendas, salvarCartelas, vincularCartelas } from '../services/cartelas'
-import { faixasDe, formatarCartela, formatarFaixas, lerFaixas, numerosDoBingo } from '../utils/conferencia'
+import { buscarVendas, lerLinkDeVendas } from '../services/bingoVendas'
+import { aplicarVendas, buscarBingo, buscarCartelas, listarBingos, marcarVendas, salvarCartelas, vincularCartelas } from '../services/cartelas'
+import { compararVendas, faixasDe, formatarCartela, formatarFaixas, lerFaixas, numerosDoBingo } from '../utils/conferencia'
 import { lerCartelasDoPdf } from '../utils/importarPdf'
 
 const FILTROS = [
@@ -24,7 +25,7 @@ export default function CartelasPage() {
   const { id } = useParams()
   const [bingo, setBingo] = useState(undefined)
   const [erroBingo, setErroBingo] = useState(null)
-  const { cartelas, vendidas, vendasSalvas, sorteados, carregando, erro } = useConferencia(id)
+  const { cartelas, vendidas, importadas, origemVendas, vendasSalvas, sorteados, carregando, erro } = useConferencia(id)
   const semInternet = useDurou(vendasSalvas === false, 2500)
   const avisouSorteio = useRef(false)
   const [filtro, setFiltro] = useState('todas')
@@ -47,11 +48,13 @@ export default function CartelasPage() {
   const contagem = { todas: total, vendidas: qtdVendidas, naoVendidas: total - qtdVendidas }
 
   /** Não espera o servidor: sem internet a marcação fica neste aparelho e sobe depois. */
+  const podeMudarVendas = () => {
+    if (sorteados.length === 0 || avisouSorteio.current) return true
+    avisouSorteio.current = window.confirm(`O sorteio deste bingo já começou (${plural(sorteados.length, 'pedra', 'pedras')}). Mudar as vendidas agora muda quem está concorrendo. Continuar?`)
+    return avisouSorteio.current
+  }
   const marcar = (numeros, vendida) => {
-    if (sorteados.length > 0 && !avisouSorteio.current) {
-      if (!window.confirm(`O sorteio deste bingo já começou (${sorteados.length} pedras). Mudar as vendidas agora muda quem está concorrendo. Continuar?`)) return false
-      avisouSorteio.current = true
-    }
+    if (!podeMudarVendas()) return false
     marcarVendas(id, numeros, vendida).catch(err => toast.error(mensagemDeErro(err)))
     return true
   }
@@ -83,6 +86,8 @@ export default function CartelasPage() {
           <p className="text-center text-gray-500 py-12">Adicione cartelas para registrar as vendas.</p>
         ) : (
           <>
+            <VendasDeFora bingoId={id} origem={origemVendas} importadas={importadas} vendidas={vendidas} todas={todas}
+              podeMudar={podeMudarVendas} />
             <MarcarFaixa todas={todas} onMarcar={marcar} />
 
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -118,6 +123,99 @@ export default function CartelasPage() {
         )}
       </main>
     </Layout>
+  )
+}
+
+const PRIMARIO = 'bg-[#0D47C8] hover:bg-[#0a3aa5] text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-60'
+
+/** Traz as cartelas vendidas no Bingo Vendas. Mostra o que vai mudar antes de aplicar. */
+function VendasDeFora({ bingoId, origem, importadas, vendidas, todas, podeMudar }) {
+  const [trocando, setTrocando] = useState(false)
+  const [texto, setTexto] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState(null)
+  const [busca, setBusca] = useState(null) // { link, titulo, vendidas }: à espera de confirmação
+  const pedirLink = !origem || trocando
+  // Recalcula a cada render: alguém pode marcar uma venda com a prévia aberta.
+  const previa = busca && compararVendas({
+    doVendas: busca.vendidas, vendidas, existentes: todas,
+    // Outro link é outro bingo: o que veio do anterior não pode ser retirado por ele.
+    importadas: origem?.link === busca.link ? importadas : [],
+  })
+
+  const executar = async (acao) => {
+    setErro(null)
+    setOcupado(true)
+    try { await acao() } catch (err) { setErro(err.code ? mensagemDeErro(err) : err.message) } finally { setOcupado(false) }
+  }
+  const buscar = (e) => {
+    e?.preventDefault()
+    setBusca(null)
+    executar(async () => {
+      const link = pedirLink ? lerLinkDeVendas(texto) : origem.link
+      setBusca({ link, ...await buscarVendas(link) })
+    })
+  }
+  const aplicar = () => {
+    if (!podeMudar()) return
+    executar(async () => {
+      await aplicarVendas(bingoId, { ...busca, novas: previa.novas, retiradas: previa.retiradas })
+      toast.success('Vendas atualizadas')
+      setBusca(null)
+      setTrocando(false)
+      setTexto('')
+    })
+  }
+  const lista = (numeros) => formatarFaixas(faixasDe(numeros))
+
+  return (
+    <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mb-6">
+      <h2 className="text-sm font-semibold text-gray-700">Vendas do Bingo Vendas</h2>
+      {pedirLink ? (
+        <form onSubmit={buscar} className="mt-1">
+          <label htmlFor="link-vendas" className="block text-sm text-gray-500 mb-2">
+            No Bingo Vendas, clique em “Ligar à conferência” no bingo e cole o link aqui.
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input id="link-vendas" type="url" value={texto} onChange={e => { setTexto(e.target.value); setErro(null) }}
+              placeholder="https://…/api/conferencia/…" autoComplete="off" aria-invalid={!!erro}
+              className="flex-1 min-w-[14rem] px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D47C8]" />
+            <button type="submit" disabled={ocupado || !texto.trim()} className={PRIMARIO}>{ocupado && !busca ? 'Buscando…' : 'Buscar vendas'}</button>
+            {trocando && <button type="button" onClick={() => { setTrocando(false); setBusca(null); setErro(null) }} className={BOTAO}>Cancelar</button>}
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
+          <p className="text-sm text-gray-500 min-w-0">
+            Ligado a <strong className="font-semibold text-gray-700">{origem.titulo}</strong>. Última busca: {origem.em.toDate().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}, com {plural(importadas.length, 'vendida', 'vendidas')}.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setTrocando(true); setBusca(null) }} className={BOTAO}>Trocar link</button>
+            <button type="button" disabled={ocupado} onClick={buscar} className={`${PRIMARIO} flex items-center gap-2`}>
+              <RefreshCw size={16} className={ocupado && !busca ? 'animate-spin' : ''} /> Buscar vendas
+            </button>
+          </div>
+        </div>
+      )}
+      <p role="alert" className="text-sm text-red-600 mt-2 empty:hidden">{erro}</p>
+
+      {previa && (
+        <div role="status" className="mt-4 pt-4 border-t border-gray-200 text-sm text-gray-700">
+          <p className="font-semibold">{busca.titulo}: {plural(busca.vendidas.length, 'cartela vendida', 'cartelas vendidas')} lá</p>
+          <ul className="mt-2 space-y-1 break-words">
+            {previa.novas.length > 0 && <li><strong className="text-green-700">{plural(previa.novas.length, 'nova', 'novas')}</strong> para marcar aqui: {lista(previa.novas)}</li>}
+            {previa.retiradas.length > 0 && <li><strong className="text-red-700">{plural(previa.retiradas.length, 'retirada', 'retiradas')}</strong>, a venda foi desfeita lá: {lista(previa.retiradas)}</li>}
+            {previa.novas.length + previa.retiradas.length === 0 && <li>Nada muda: as vendas daqui já estão iguais.</li>}
+            {previa.soAqui.length > 0 && <li>{plural(previa.soAqui.length, 'marcada', 'marcadas')} só aqui, continua{previa.soAqui.length === 1 ? '' : 'm'} concorrendo: {lista(previa.soAqui)}</li>}
+            {previa.inexistentes.length > 0 && <li className="text-amber-800"><strong>{plural(previa.inexistentes.length, 'não existe', 'não existem')} neste bingo</strong> e fica{previa.inexistentes.length === 1 ? '' : 'm'} de fora: {lista(previa.inexistentes)}</li>}
+          </ul>
+          <div className="flex gap-2 mt-4">
+            <button type="button" disabled={ocupado} onClick={aplicar} className={PRIMARIO}>{ocupado ? 'Salvando…' : previa.novas.length + previa.retiradas.length ? 'Atualizar vendas' : 'Confirmar'}</button>
+            <button type="button" disabled={ocupado} onClick={() => setBusca(null)} className={BOTAO}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
 
