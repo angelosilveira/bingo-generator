@@ -6,7 +6,8 @@ import { db } from './firebase'
 import { TAMANHO_BLOCO, blocoDe, faixasDe, formatarFaixas, ultimaCartela } from '../utils/conferencia'
 
 // bingos/{id}/cartelas/{bloco}      { inicio, cartelas: { [numero]: number[24] } }
-// bingos/{id}/conferencia/vendas    { vendidas: number[], importadas?, origem?: { link, titulo, em } }
+// bingos/{id}/conferencia/vendas    { vendidas: number[] }
+// bingos/{id}/vendas/{bloco}        { vendas: { [numero]: comprador } }  gravado pelo back-end
 // bingos/{id}/conferencia/sorteio   { ordem: { [pedra]: posição }, anterior? }
 //
 // Sem internet, o Firestore aplica a escrita aqui na hora e envia quando a conexão
@@ -57,8 +58,6 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
     onSnapshot(refVendas(id), comEstado,
       s => aoMudar({
         vendidas: new Set(s.data()?.vendidas),
-        importadas: s.data()?.importadas || [],
-        origemVendas: s.data()?.origem || null,
         vendasSalvas: salvo(s),
       }), aoFalhar),
     onSnapshot(refSorteio(id), comEstado, s => aoMudar({
@@ -72,18 +71,31 @@ export function ouvirConferencia(id, { aoMudar, aoFalhar }) {
   return () => encerrar.forEach(f => f())
 }
 
-export const marcarVendas = (id, numeros, vendida) =>
-  setDoc(refVendas(id), { vendidas: vendida ? arrayUnion(...numeros) : arrayRemove(...numeros) }, { merge: true })
+const refCompradores = (id, bloco) => doc(db, 'bingos', id, 'vendas', String(bloco))
 
-/** Aplica o resultado de uma busca no Bingo Vendas e lembra o que veio de lá. */
-export function aplicarVendas(id, { link, titulo, vendidas, novas, retiradas }) {
-  exigirInternet()
+function porBloco(numeros) {
+  const blocos = new Map()
+  for (const n of numeros) blocos.set(blocoDe(n), [...(blocos.get(blocoDe(n)) || []), n])
+  return blocos
+}
+
+/** Marcar não pede comprador; desmarcar apaga o cadastro dele, se houver. */
+export function marcarVendas(id, numeros, vendida) {
   const lote = writeBatch(db)
-  const mudar = (dados) => lote.set(refVendas(id), dados, { merge: true })
-  mudar({ importadas: vendidas, origem: { link, titulo, em: new Date() } })
-  if (novas.length) mudar({ vendidas: arrayUnion(...novas) })
-  if (retiradas.length) mudar({ vendidas: arrayRemove(...retiradas) })
+  lote.set(refVendas(id), { vendidas: vendida ? arrayUnion(...numeros) : arrayRemove(...numeros) }, { merge: true })
+  if (!vendida) {
+    for (const [bloco, doBloco] of porBloco(numeros))
+      lote.set(refCompradores(id, bloco), { vendas: Object.fromEntries(doBloco.map(n => [n, deleteField()])) }, { merge: true })
+  }
   return lote.commit()
+}
+
+export async function buscarCompradores(id, numeros) {
+  const achados = await Promise.all([...porBloco(numeros)].map(async ([bloco, doBloco]) => {
+    const vendas = (await getDoc(refCompradores(id, bloco))).data()?.vendas || {}
+    return doBloco.filter(n => vendas[n]).map(n => ({ numero: n, nome: vendas[n].nome }))
+  }))
+  return achados.flat()
 }
 
 const mudarOrdem = (id, mudancas) => setDoc(refSorteio(id), { ordem: mudancas }, { merge: true })
@@ -161,9 +173,10 @@ export async function resumirBingo(id) {
 
 /** Apagar o bingo no Firestore não apaga as subcoleções; isto apaga. */
 export async function excluirBingo(id) {
-  const blocos = await getDocs(refBlocos(id))
+  const [blocos, compradores] = await Promise.all([getDocs(refBlocos(id)), getDocs(collection(db, 'bingos', id, 'vendas'))])
   const lote = writeBatch(db)
   blocos.forEach(b => lote.delete(b.ref))
+  compradores.forEach(b => lote.delete(b.ref))
   lote.delete(refVendas(id))
   lote.delete(refSorteio(id))
   lote.delete(refBingo(id))

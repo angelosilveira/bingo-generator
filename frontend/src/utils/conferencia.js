@@ -124,20 +124,3 @@ export function lerFaixas(texto, maximo) {
   }
   return [...numeros].sort((a, b) => a - b)
 }
-
-/**
- * O que muda aqui ao trazer as vendas do Bingo Vendas.
- *
- * Só retira o que veio de lá na busca anterior (`importadas`): cartela marcada à mão
- * neste sistema continua vendida, mesmo sem aparecer lá.
- */
-export function compararVendas({ doVendas, vendidas, importadas, existentes }) {
-  const la = new Set(doVendas)
-  const aqui = new Set(existentes)
-  return {
-    novas: doVendas.filter(n => aqui.has(n) && !vendidas.has(n)),
-    retiradas: importadas.filter(n => !la.has(n) && vendidas.has(n)),
-    inexistentes: doVendas.filter(n => !aqui.has(n)),
-    soAqui: [...vendidas].filter(n => !la.has(n) && !importadas.includes(n)).sort((a, b) => a - b),
-  }
-}

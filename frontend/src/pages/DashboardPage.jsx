@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { confirmarReimpressao, excluirBingo, listarBingos, resumirBingo } from '../services/cartelas'
 import { baixarPdf } from '../services/pdf'
 import { faixasDe, formatarFaixas, numerosDoBingo } from '../utils/conferencia'
-import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil, MonitorPlay } from 'lucide-react'
+import { Plus, Download, Calendar, MapPin, DollarSign, Ticket, Trash2, Pencil, MonitorPlay, Users } from 'lucide-react'
 import { displayCurrency } from '../utils/currency'
 import { toast } from 'react-hot-toast'
 import Layout from '../components/Layout'
@@ -114,13 +114,13 @@ export default function DashboardPage() {
         ) : (
           <div className="grid gap-3">
             {bingos.map((b) => (
-              <div key={b.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center gap-5">
+              <div key={b.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex flex-wrap items-center gap-5">
                 <div className="w-14 h-14 rounded-lg overflow-hidden bg-blue-50 flex-shrink-0 flex items-center justify-center text-2xl">
                   {b.premioImageBase64
                     ? <img src={b.premioImageBase64} alt={b.premio} className="w-full h-full object-cover" />
                     : '🎁'}
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-[14rem]">
                   <h3 className="font-bold text-gray-800 truncate">{b.premio || 'Prêmio'}</h3>
                   <div className="flex flex-wrap gap-3 mt-1.5">
                     <span className="flex items-center gap-1 text-xs text-gray-500"><Calendar size={12} />{b.data} {b.horario && `às ${b.horario}`}</span>
@@ -133,6 +133,10 @@ export default function DashboardPage() {
                   <Link to={`/cartelas/${b.id}`}
                     className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
                     <Ticket size={15} /> Cartelas
+                  </Link>
+                  <Link to={`/vendas/${b.id}`}
+                    className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">
+                    <Users size={15} /> Vendas
                   </Link>
                   <Link to={`/?bingo=${b.id}`} target="_blank" rel="noopener"
                     className="flex items-center gap-2 border border-gray-200 hover:border-[#0D1F3C] text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition-colors whitespace-nowrap">

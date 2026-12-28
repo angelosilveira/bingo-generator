@@ -106,7 +106,7 @@ function ConferenciaDoBingo() {
   if (erro || erroBingo) return <ConferenciaAvulsa bingo={bingo} aviso={mensagemDeErro(erro || erroBingo)} />
   if (!carregandoBingo && !bingo)
     return <ConferenciaAvulsa aviso={<><Link to="/novo">Crie um bingo</Link> para conferir as cartelas.</>} />
-  if (carregando) return <div className="conf conf-carregando">Carregando o bingo…</div>
+  if (carregandoBingo || carregando) return <div className="conf conf-carregando">Carregando o bingo…</div>
 
   const falhou = err => toast.error(mensagemDeErro(err))
   const linkCartelas = `/cartelas/${bingo.id}`

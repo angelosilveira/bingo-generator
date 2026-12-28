@@ -3,6 +3,7 @@ import express from 'express'
 import cors from 'cors'
 import bingoRouter from './routes/bingo.js'
 import templateRouter from './routes/template.js'
+import vendasRouter from './routes/vendas.js'
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -33,6 +34,7 @@ app.use(express.json({ limit: '20mb' }))
 app.get('/health', (_, res) => res.json({ ok: true, origins: allowedOrigins }))
 app.use('/api/bingo', bingoRouter)
 app.use('/api/template', templateRouter)
+app.use('/api/vendas', vendasRouter)
 
 app.listen(PORT, () => {
   console.log(`🎱 Bingo backend rodando em http://localhost:${PORT}`)

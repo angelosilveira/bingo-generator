@@ -111,9 +111,22 @@ cd frontend && npm run dev
 1. Publique o `firestore.rules` no Firebase Console (Firestore → Regras). Sem isso o navegador não lê as cartelas.
 2. No admin, abra **Cartelas** no bingo. Se ele foi impresso antes de o sistema salvar os números, use **Importar PDF** com o arquivo original.
 3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
-   Se as vendas estão no Bingo Vendas, cole o link de **Ligar à conferência** em **Vendas do Bingo Vendas** e clique em **Buscar vendas**. Pagas e pendentes concorrem.
+   As vendas registradas em **Vendas** já entram marcadas.
 4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
 5. Quando houver vencedora, **Ver números** mostra a cartela inteira, com a ordem em que cada pedra saiu, para o público conferir com o papel.
+
+### Vendas e vendedor
+
+Em **Vendas**, crie o acesso do vendedor e envie a mensagem pelo WhatsApp. Ele abre `/vender/{código}` no celular, entra com usuário e senha e registra número, nome, telefone, endereço e se já foi pago. Só vê o próprio bingo.
+
+- A venda entra na conferência na hora, paga ou pendente.
+- Depois da primeira pedra, o vendedor não vende nem desfaz venda. O organizador ainda pode, com aviso.
+- Trocar a senha encerra as sessões abertas do vendedor.
+- **Trazer vendas do Bingo Vendas** importa o arquivo exportado pelo sistema antigo.
+
+As vendas passam pelo back-end (`/api/vendas`), que precisa estar publicado.
+
+Como agora há dados de compradores, desative o cadastro de novos usuários em Firebase Console → Authentication → Configurações → Ações do usuário. Qualquer conta do projeto tem acesso de organizador.
 
 ### Se algo der errado no meio do sorteio
 
@@ -136,7 +149,9 @@ Um bingo pode juntar cartelas de várias origens: geradas em levas (1–500, dep
 | Documento | Conteúdo |
 |-----------|----------|
 | `bingos/{id}/cartelas/{bloco}` | números das cartelas, 100 por documento |
-| `bingos/{id}/conferencia/vendas` | `vendidas`; `origem` e `importadas`: link do Bingo Vendas e o que veio na última busca |
+| `bingos/{id}/conferencia/vendas` | `vendidas`: números que concorrem, sem dados pessoais |
+| `bingos/{id}/vendas/{bloco}` | comprador de cada cartela, 100 por documento |
+| `vendedores/{codigo}` | acesso do vendedor, com hash da senha. Só o back-end lê |
 | `bingos/{id}/conferencia/sorteio` | `ordem`: posição de cada pedra; `anterior`: sorteio antes do último Zerar |
 
 Testes: `npm test` em `frontend/` e em `backend/`.
