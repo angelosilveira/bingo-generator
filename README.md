@@ -124,7 +124,7 @@ Em **Vendas**, crie o acesso do vendedor e envie a mensagem pelo WhatsApp. Ele a
 - Trocar a senha encerra as sessões abertas do vendedor.
 - **Trazer vendas do Bingo Vendas** importa o arquivo exportado pelo sistema antigo.
 
-As vendas passam pelo back-end (`/api/vendas`), que precisa estar publicado.
+As vendas passam pelo back-end (`/api/vendas`), que precisa estar publicado. O GitHub publica o back-end no Fly a cada mudança em `backend/` na `main`, usando o segredo `FLY_API_TOKEN` do repositório.
 
 Como agora há dados de compradores, desative o cadastro de novos usuários em Firebase Console → Authentication → Configurações → Ações do usuário. Qualquer conta do projeto tem acesso de organizador.
 
