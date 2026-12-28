@@ -113,6 +113,7 @@ cd frontend && npm run dev
 3. Marque as vendidas, uma a uma ou por faixa (`1-350, 402`). Só elas entram na conferência.
    Se as vendas estão no Bingo Vendas, cole o link de **Ligar à conferência** em **Vendas do Bingo Vendas** e clique em **Buscar vendas**. Pagas e pendentes concorrem.
 4. Clique em **Abrir conferência** e marque os números conforme saem. O sorteio fica salvo e aparece em todas as telas logadas.
+5. Quando houver vencedora, **Ver números** mostra a cartela inteira, com a ordem em que cada pedra saiu, para o público conferir com o papel.
 
 ### Se algo der errado no meio do sorteio
 

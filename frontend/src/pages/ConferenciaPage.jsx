@@ -140,6 +140,7 @@ function ConferenciaDoBingo() {
       onZerar={() => zerarSorteio(bingo.id, ordem).catch(falhou)}
       onRestaurar={anterior && (() => restaurarSorteio(bingo.id, anterior).catch(falhou))}
       apuracao={apuracao}
+      cartelas={cartelas}
       aviso={aviso}
       semInternet={semInternet}
       offline={<ProntoOffline offline={offline} totalCartelas={numeros.length} linkCartelas={linkCartelas} />}
@@ -149,7 +150,7 @@ function ConferenciaDoBingo() {
 
 const nomeDaPedra = (n) => `${letraDe(n)}${n}`
 
-function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, aviso, semInternet, offline }) {
+function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRestaurar, apuracao, cartelas, aviso, semInternet, offline }) {
   useTelaAcesa()
   const premio = bingo?.premio?.trim() || 'Tabela de conferência'
   // Nome longo vai em duas linhas; a folga cobre a quebra, que não cai bem no meio.
@@ -190,7 +191,7 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
 
       <Ultimos sorteados={sorteados} onRestaurar={onRestaurar} />
       <Tabela sorteados={sorteados} onTocar={n => sorteados.includes(n) ? setPergunta(n) : onMarcar(n)} />
-      <Resultado apuracao={apuracao} aviso={aviso} semInternet={semInternet} offline={offline} />
+      <Resultado apuracao={apuracao} cartelas={cartelas} sorteados={sorteados} aviso={aviso} semInternet={semInternet} offline={offline} />
 
       {pergunta && (
         <Dialogo titulo={`Desmarcar ${nomeDaPedra(pergunta)}?`} onFechar={() => setPergunta(null)}>
@@ -216,7 +217,7 @@ function Tela({ bingo, sorteados, vendidas, onMarcar, onDesmarcar, onZerar, onRe
   )
 }
 
-function Dialogo({ titulo, onFechar, children }) {
+function Dialogo({ titulo, className = '', onFechar, children }) {
   const ref = useRef(null)
   useEffect(() => {
     const dialogo = ref.current
@@ -224,7 +225,7 @@ function Dialogo({ titulo, onFechar, children }) {
     return () => dialogo.close()
   }, [])
   return (
-    <dialog ref={ref} className="conf-dialogo" aria-label={titulo} onCancel={e => { e.preventDefault(); onFechar() }}>
+    <dialog ref={ref} className={`conf-dialogo ${className}`} aria-label={titulo} onCancel={e => { e.preventDefault(); onFechar() }}>
       <h2>{titulo}</h2>
       {children}
     </dialog>
@@ -272,9 +273,10 @@ function Tabela({ sorteados, onTocar }) {
   )
 }
 
-function Resultado({ apuracao, aviso, semInternet, offline }) {
+function Resultado({ apuracao, cartelas, sorteados, aviso, semInternet, offline }) {
   const { porDuas = [], porUma = [], vencedoras = [], bolaDaVitoria, emJogo } = apuracao || {}
   const venceu = vencedoras.length > 0
+  const [conferindo, setConferindo] = useState(null) // cartela vencedora aberta na tela
   return (
     <aside className="conf-resultado" aria-label="Situação das cartelas vendidas">
       <Quadro titulo="Por 2 números" cartelas={porDuas} ativo={!!apuracao} />
@@ -286,11 +288,24 @@ function Resultado({ apuracao, aviso, semInternet, offline }) {
             {vencedoras.length === 1
               ? <strong className="conf-vencedora">{formatarCartela(vencedoras[0])}</strong>
               : <ListaCartelas cartelas={vencedoras} />}
-            <p>{vencedoras.length > 1 ? 'Fecharam' : 'Fechou'} na {bolaDaVitoria}ª pedra</p>
-            {vencedoras.length > 2 && <VerCartelas titulo="Vencedoras" cartelas={vencedoras} />}
+            <div className="conf-fechou">
+              <p>{vencedoras.length > 1 ? 'Fecharam' : 'Fechou'} na {bolaDaVitoria}ª pedra</p>
+              <button type="button" className="conf-ver-numeros" onClick={() => setConferindo(vencedoras[0])}>Ver números</button>
+            </div>
           </>
         ) : <p className="conf-espera">{apuracao && 'Ninguém fechou a cartela ainda'}</p>}
       </section>
+      {vencedoras.includes(conferindo) && (
+        <CartelaVencedora
+          numero={conferindo}
+          numeros={cartelas.get(conferindo)}
+          vencedoras={vencedoras}
+          sorteados={sorteados}
+          bolaDaVitoria={bolaDaVitoria}
+          onEscolher={setConferindo}
+          onFechar={() => setConferindo(null)}
+        />
+      )}
       <div className="conf-rodape" role="status">
         {aviso || <><strong>{emJogo}</strong> {emJogo === 1 ? 'cartela vendida' : 'cartelas vendidas'} em jogo</>}
         {apuracao && (semInternet
@@ -298,6 +313,40 @@ function Resultado({ apuracao, aviso, semInternet, offline }) {
           : offline)}
       </div>
     </aside>
+  )
+}
+
+/** A cartela como no papel, com a ordem em que cada pedra saiu, para o público conferir. */
+function CartelaVencedora({ numero, numeros, vencedoras, sorteados, bolaDaVitoria, onEscolher, onFechar }) {
+  const ultima = sorteados[bolaDaVitoria - 1]
+  const celulas = [...numeros.slice(0, 12), null, ...numeros.slice(12)] // null é o LIVRE do centro
+  return (
+    <Dialogo titulo={`Cartela ${formatarCartela(numero)}`} className="conf-prova" onFechar={onFechar}>
+      <p>Fechou na {bolaDaVitoria}ª pedra, com {nomeDaPedra(ultima)}.</p>
+      {vencedoras.length > 1 && (
+        <div className="conf-abas" role="group" aria-label="Cartelas vencedoras">
+          {vencedoras.map(n => (
+            <button key={n} type="button" aria-pressed={n === numero} onClick={() => onEscolher(n)}>{formatarCartela(n)}</button>
+          ))}
+        </div>
+      )}
+      <div className="conf-papel">
+        <div className="conf-cartela">
+          {LETRAS.map(l => <div key={l} className="conf-cartela-letra">{l}</div>)}
+          {celulas.map(n => n === null
+            ? <div key="livre" className="conf-cartela-livre">★<small>LIVRE</small></div>
+            : (
+              <div key={n} className={`conf-cartela-numero ${n === ultima ? 'ultima' : ''}`}>
+                <span>{n}</span>
+                <small>{sorteados.indexOf(n) + 1}º</small>
+              </div>
+            ))}
+        </div>
+      </div>
+      <div className="conf-acoes">
+        <button type="button" onClick={onFechar}>Fechar</button>
+      </div>
+    </Dialogo>
   )
 }
 

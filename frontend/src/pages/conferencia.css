@@ -168,6 +168,9 @@
 /* Canhoto: a vencedora é destacada do talão. */
 .conf-canhoto { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--papel); color: var(--azul); text-align: center; }
 .conf-canhoto::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 3px dashed var(--azul); }
+.conf-fechou { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.conf-ver-numeros { flex-shrink: 0; padding: .45em .8em; border-radius: 8px; background: var(--azul-escuro); color: #fff; font-size: clamp(12px, min(9cqh, 5cqw), 24px); font-weight: 700; white-space: nowrap; }
+.conf-canhoto .conf-fechou p { text-align: left; font-size: clamp(12px, min(10cqh, 5.4cqw), 28px); }
 .conf-canhoto p { font-size: clamp(12px, min(11cqh, 7cqw), 32px); font-weight: 700; line-height: 1.2; }
 .conf-espera { align-self: center; }
 .conf-canhoto .conf-lista ul { min-height: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; }
@@ -230,14 +233,12 @@
   .conf-topo nav :is(a, button) { padding: .5em .6em; }
   .conf-quadro:not(.conf-canhoto) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); text-align: center; }
   .conf-quadro:not(.conf-canhoto) .conf-lista, .conf-canhoto.muitas .conf-lista { display: none; }
-  .conf-canhoto.muitas p { align-self: center; }
-  /* Duas vencedoras: os números valem mais que a pedra em que fecharam. */
-  .conf-canhoto:not(.muitas) .conf-lista + p { display: none; }
+  .conf-fechou p { display: none; } /* aparece ao abrir a cartela */
   .conf-quadro h2 { font-size: 13px; }
   .conf-quadro .conf-total, .conf-quadro.cheio .conf-total { font-size: min(62cqh, 30cqw); }
-  .conf-quadro:has(.conf-ver) { padding-bottom: 22px; }
+  .conf-quadro:has(.conf-ver, .conf-ver-numeros) { padding-bottom: 22px; }
   /* Sem espaço para a lista: o quadro inteiro vira o botão que a abre. */
-  .conf-ver { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
+  .conf-ver, .conf-ver-numeros { padding: 0; border-radius: 0; background: none; color: inherit; white-space: normal; position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
 }
 
 @media (max-width: 380px) {
@@ -246,4 +247,44 @@
 
 @media (prefers-reduced-motion: reduce) {
   .conf *, .conf *::before { animation: none !important; }
+}
+
+/* ── Cartela vencedora, para o público conferir ── */
+.conf-prova[open] { display: flex; flex-direction: column; width: min(96vw, 86dvh); height: min(96dvh, 172vw); max-height: none; overflow: hidden; padding: clamp(12px, 2.2vmin, 28px); }
+.conf-prova h2 { margin: 0; font-size: clamp(26px, 6vmin, 64px); font-weight: 900; line-height: 1.05; }
+.conf-prova > p { font-size: clamp(15px, 2.8vmin, 30px); font-weight: 600; }
+.conf-abas { display: flex; flex-wrap: wrap; gap: 6px; max-height: 5.4em; overflow: auto; margin-top: .5em; font-size: clamp(14px, 2.2vmin, 22px); }
+.conf-abas button { padding: .3em .6em; border-radius: 6px; background: var(--linha); color: var(--tinta); font-weight: 800; }
+.conf-abas button[aria-pressed=true] { background: var(--azul); color: #fff; }
+.conf-papel { container-type: size; flex: 1; min-height: 0; display: grid; place-items: center; margin-top: .6em; }
+.conf-cartela {
+  --lado: min(100cqw, 100cqh * .9);
+  width: var(--lado);
+  height: calc(var(--lado) / .9);
+  display: grid;
+  grid-template: .62fr repeat(5, 1fr) / repeat(5, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border: 3px solid var(--azul);
+  border-radius: 12px;
+  background: var(--linha);
+  font-size: calc(var(--lado) * .082);
+  font-weight: 900;
+  line-height: 1;
+}
+.conf-cartela > div { position: relative; isolation: isolate; display: grid; place-items: center; background: var(--papel); }
+.conf-cartela .conf-cartela-letra { background: var(--azul); color: #fff; }
+.conf-cartela .conf-cartela-livre { align-content: center; gap: .1em; color: var(--azul); }
+.conf-cartela-livre small { font-size: .36em; }
+.conf-cartela-numero { color: #fff; }
+.conf-cartela-numero::before { content: ''; position: absolute; z-index: -1; width: 1.75em; height: 1.75em; border-radius: 51% 49% 46% 54% / 48% 53% 47% 52%; background: var(--carimbo); }
+.conf-cartela-numero small { position: absolute; right: .35em; bottom: .25em; font-size: .3em; font-weight: 700; color: #4A5470; }
+/* A pedra que fechou a cartela. */
+.conf-cartela-numero.ultima { color: var(--azul-escuro); }
+.conf-cartela-numero.ultima::before { background: var(--vitoria); box-shadow: 0 0 0 .07em var(--azul-escuro); }
+@media (max-height: 480px) {
+  .conf-abas { flex-wrap: nowrap; max-height: none; overflow: auto hidden; }
+  .conf-abas button { flex-shrink: 0; }
+  .conf-prova .conf-acoes { margin-top: 6px; }
+  .conf-prova .conf-acoes button { padding: .35em; }
 }
